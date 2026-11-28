@@ -73,14 +73,22 @@ fn failed(err: &str) -> Response {
         .into_response()
 }
 
-const STYLE: &str = "body{margin:0;background:#f6f4f0;color:#24211d;font:1.0625rem/1.6 'IBM Plex Sans',system-ui,sans-serif}\
-     main{max-width:36rem;margin:3rem auto;padding:2rem;background:#fff;border:1px solid #e4dfd6;border-radius:8px}\
-     .letterhead{border-bottom:1px solid #ebe7e0;margin:0 0 1.5rem;padding-bottom:1rem}\
-     .clinic{margin:0;font-weight:600;color:#0f5a5c}\
-     h1{font-size:1.5rem;line-height:1.25;margin:0 0 .75rem}\
-     button{font:inherit;font-weight:600;padding:.65rem 1.25rem;border-radius:6px;border:0;background:#0f5a5c;color:#fff;cursor:pointer;margin-top:.5rem}\
-     button:hover{background:#0c4a4c}button:focus-visible{outline:3px solid #7fb9bb;outline-offset:2px}\
-     @media (max-width:40rem){main{margin:0;border:0;border-radius:0;padding:1.5rem 1rem}}";
+/// The app's look on a patient's page: Figtree (served with the React app,
+/// with the system face standing in when it isn't), a brick letterhead and a
+/// brick button on a white sheet.
+const STYLE: &str = "@font-face{font-family:Figtree;font-style:normal;font-weight:300 900;font-display:swap;src:url(/fonts/figtree-latin-wght-normal.woff2) format('woff2')}\
+     body{margin:0;background:#f9f3f0;color:#281c19;font:1.0625rem/1.6 Figtree,system-ui,sans-serif}\
+     ::selection{background:#fbdc94}\
+     main{max-width:36rem;margin:3rem auto;padding:0 2rem 2rem;background:#fff;border:1px solid #ecdfd9;border-radius:12px;overflow:hidden}\
+     .letterhead{margin:0 -2rem 1.75rem;padding:1.1rem 2rem;background:#6a2d24;color:#fef9f5}\
+     main>h1:first-child{margin-top:2rem}\
+     .clinic{margin:0;font-weight:650;letter-spacing:-.01em}\
+     h1{font-size:1.5rem;line-height:1.25;letter-spacing:-.015em;margin:0 0 .75rem;text-wrap:balance}\
+     p{text-wrap:pretty}\
+     button{font:inherit;font-weight:650;padding:.7rem 1.35rem;border-radius:8px;border:0;background:#8a3829;color:#fef9f5;cursor:pointer;margin-top:.5rem;transition:background-color .15s}\
+     button:hover{background:#6f2a1e}button:focus-visible{outline:3px solid #f3b94c;outline-offset:2px}\
+     @media (max-width:40rem){body{background:#fff}main{margin:0;border:0;border-radius:0;padding:0 1rem 1.5rem}.letterhead{margin:0 -1rem 1.5rem;padding:1rem}}\
+     @media (prefers-reduced-motion:reduce){button{transition:none}}";
 
 /// A whole page, never cached and never indexed.
 fn document(title: &str, body: &str) -> impl IntoResponse {
