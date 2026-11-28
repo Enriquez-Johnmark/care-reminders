@@ -689,3 +689,67 @@ pub async fn simulate_reply(
     };
     receive(pool, clock, sending, &email).await
 }
+
+/// A reminder's email as it went to the patient.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SentEmail {
+    /// The outbox message.
+    pub message: uuid::Uuid,
+    /// The patient's address.
+    pub to: String,
+    /// The reply-to address, with its signed code.
+    pub reply_to: Option<String>,
+    /// The subject.
+    pub subject: String,
+    /// The exact text sent.
+    pub body: String,
+    /// When it went.
+    pub sent_at: OffsetDateTime,
+}
+
+/// The email `clinic`'s `reminder` sent, if it was sent.
+pub async fn sent_email(
+    pool: &PgPool,
+    clinic: TenantId,
+    reminder: crate::reminders::ReminderId,
+) -> Result<Option<SentEmail>, sqlx::Error> {
+    let row = sqlx::query!(
+        "select o.id, o.to_address, o.reply_to, o.subject, o.body_text, o.sent_at as \"sent_at!\"
+         from reminder_messages m join outbox_messages o on o.tenant_id = m.tenant_id and o.id = m.message_id
+         where m.tenant_id = $1 and m.reminder_id = $2 and o.status = 'sent' and o.sent_at is not null
+         order by o.sent_at desc limit 1",
+        clinic.as_uuid(),
+        reminder.as_uuid(),
+    )
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.map(|row| SentEmail {
+        message: row.id,
+        to: row.to_address,
+        reply_to: row.reply_to,
+        subject: row.subject,
+        body: row.body_text,
+        sent_at: row.sent_at,
+    }))
+}
+
+/// For the demo, where no real mail comes in (K10): the patient's reply to
+/// `email`, taken in exactly as the webhook would take it.
+pub async fn reply_to_sent(
+    pool: &PgPool,
+    clock: Arc<dyn Clock>,
+    sending: &Sending,
+    email: &SentEmail,
+    text: &str,
+) -> Result<Received, OutboxError> {
+    let inbound = crate::engine::inbound::InboundEmail {
+        key: format!("demo:{}:{}", email.message, clock.now().unix_timestamp_nanos()),
+        from: email.to.clone(),
+        recipients: email.reply_to.iter().cloned().collect(),
+        subject: format!("Re: {}", email.subject),
+        text: text.to_owned(),
+        automatic: false,
+        attachments: Vec::new(),
+    };
+    receive(pool, clock, sending, &inbound).await
+}

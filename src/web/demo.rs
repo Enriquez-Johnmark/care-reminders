@@ -8,15 +8,19 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 
-use super::api::{ApiError, ApiJson};
+use super::api::{ApiError, ApiJson, ApiMember, IdPath};
 use super::{AppState, SESSION_COOKIE, session_cookie_header};
 use crate::demo::{COORDINATOR_NAME, Demo, DemoError, DemoPerson};
+use crate::reminders::ReminderId;
+use crate::sending::{Received, SentEmail, reply_to_sent, sent_email};
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/demo", get(people))
         .route("/api/demo/enter", post(enter))
         .route("/api/demo/reset", post(reset))
+        .route("/api/demo/reminders/{id}/email", get(patient_email))
+        .route("/api/demo/reminders/{id}/reply", post(reply))
 }
 
 /// The demo, which these routes are only given in demo mode.
@@ -108,5 +112,111 @@ async fn reset(State(state): State<AppState>) -> Result<Response, ApiError> {
         }
         Err(err @ DemoError::TooSoon { .. }) => Err(ApiError::Refused(StatusCode::TOO_MANY_REQUESTS, err.to_string())),
         Err(err) => Err(ApiError::internal(err)),
+    }
+}
+
+/// A reminder's email, as the patient received it.
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct PatientEmail {
+    /// The patient's address.
+    pub to: String,
+    /// The subject.
+    pub subject: String,
+    /// The exact text sent.
+    pub body: String,
+    /// When it went.
+    pub sent_at: String,
+    /// The path of the opt-out link in it, on this server.
+    pub opt_out_path: Option<String>,
+}
+
+/// The sent email of `id` in the visitor's clinic: "not found" for
+/// another clinic's, refused before it is sent.
+async fn sent(state: &AppState, member: &ApiMember, id: uuid::Uuid) -> Result<SentEmail, ApiError> {
+    demo(state)?;
+    let clinic = member.0.tenant;
+    let mine = sqlx::query_scalar!(
+        r#"select exists (select 1 from reminders where tenant_id = $1 and id = $2) as "mine!""#,
+        clinic.as_uuid(),
+        id,
+    )
+    .fetch_one(&state.pool)
+    .await?;
+    if !mine {
+        return Err(ApiError::NotFound);
+    }
+    sent_email(&state.pool, clinic, ReminderId::from(id))
+        .await?
+        .ok_or_else(|| {
+            ApiError::Refused(
+                StatusCode::CONFLICT,
+                "This reminder hasn't been sent yet, so the patient hasn't received anything.".into(),
+            )
+        })
+}
+
+/// K3: the email that otherwise only the patient's inbox (here, Mailpit)
+/// shows, with its opt-out link on this server.
+async fn patient_email(
+    State(state): State<AppState>,
+    member: ApiMember,
+    IdPath(id): IdPath,
+) -> Result<Json<PatientEmail>, ApiError> {
+    let email = sent(&state, &member, id).await?;
+    // The link as the email gives it, from its path on.
+    let opt_out_path = email.body.split_whitespace().find_map(|word| {
+        let at = word.find("/o/")?;
+        Some(
+            word[at..]
+                .trim_end_matches(['.', ',', ';', ':', '!', '?', ')', '>'])
+                .to_owned(),
+        )
+    });
+    Ok(Json(PatientEmail {
+        to: email.to,
+        subject: email.subject,
+        body: email.body,
+        sent_at: super::api::time_text(email.sent_at),
+        opt_out_path,
+    }))
+}
+
+/// Replying as the patient.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct ReplyRequest {
+    /// What the patient writes.
+    pub text: String,
+}
+
+/// The most a demo reply may hold.
+const MAX_REPLY_CHARS: usize = 2000;
+
+/// K10: the patient's reply to the sent email, through the same handling
+/// as the reply webhook: it stops the follow-up and shows on Replies.
+async fn reply(
+    State(state): State<AppState>,
+    member: ApiMember,
+    IdPath(id): IdPath,
+    ApiJson(request): ApiJson<ReplyRequest>,
+) -> Result<StatusCode, ApiError> {
+    let email = sent(&state, &member, id).await?;
+    let text = request.text.trim();
+    if text.is_empty() || text.chars().count() > MAX_REPLY_CHARS {
+        return Err(ApiError::Refused(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!("Write a reply of 1 to {MAX_REPLY_CHARS} characters."),
+        ));
+    }
+    match reply_to_sent(&state.pool, state.clock.clone(), &state.sending, &email, text)
+        .await
+        .map_err(ApiError::internal)?
+    {
+        Received::Reply(_) => Ok(StatusCode::NO_CONTENT),
+        _ => Err(ApiError::Refused(
+            StatusCode::CONFLICT,
+            "That reply couldn't be taken in.".into(),
+        )),
     }
 }

@@ -202,7 +202,7 @@ impl FromRequestParts<AppState> for ApiMember {
     }
 }
 
-fn time_text(at: time::OffsetDateTime) -> String {
+pub(super) fn time_text(at: time::OffsetDateTime) -> String {
     at.format(&Rfc3339).unwrap_or_default()
 }
 
