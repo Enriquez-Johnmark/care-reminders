@@ -80,6 +80,15 @@ A booking found at a fetch also **cancels** an approved reminder that hasn't gon
 
 Before every commit: `cargo fmt --check`, `cargo clippy --all-targets --all-features --locked -- -D warnings` and `cargo nextest run --all-features --locked`; for `web/`, its lint, typecheck, tests and build. CI also runs the browser tests against a real HAPI FHIR server and builds the evidence pack.
 
+## The public demo (2026-11-28)
+
+- **A module, `demo`, and its addresses under `/api/demo/`,** routed only when `DEMO_MODE=1`; outside demo mode they are "not found" like any unknown address (K1).
+- **A reset is a new demo clinic, never a deletion** (K6). The log and the outbox are append-only, and a fresh tenant needs no change to them. `demo_clinics` lists each reset's clinic with its two people's shared sessions; the one-click logins enter the newest. It is read before any clinic is known, like a login: the one lookup there not scoped to a clinic. Older demo clinics stay as they were, and the hourly fetch and the drafting sweep skip them, so they never fetch or spend the live drafts again.
+- **The demo clinic's data** is the generator's, made for the clinic's day at the reset. With `DEMO_FHIR_URL` (a FHIR server on this computer), the reset first loads the made-up patients into it, made for that day, and sets it as the clinic's server, so the administrator can fetch; if that fails, the generator's records are saved directly.
+- **The daily limit on live drafts** is one count per clinic day (in `DEMO_TIME_ZONE`), taken in one statement before each live call, so parallel drafts can't pass it together. Past it, `write_draft` replays Claude's recorded answer (`evalset/recorded`), else uses the template, with a warning that says so; nothing is added to the cost log, since nothing was paid.
+- **Never a real email:** the demo's send-time check refuses any address outside the domains reserved for tests (RFC 2606), before the sending rules.
+- **The patient's email** is read from the outbox in demo mode only, for a sent reminder of the visitor's clinic; "reply as the patient" passes through the same `receive` as the signed webhook.
+
 ## Build order (Round 1, 2026-11-11)
 
 | Milestone | What | Criteria | Status |
@@ -91,5 +100,6 @@ Before every commit: `cargo fmt --check`, `cargo clippy --all-targets --all-feat
 | M5 | Sending and stops: the outbox, caps, sending hours, no-email patients, the opt-out page, replies, bookings | E1–E5, E7, F1–F4 | done (2026-11-11) |
 | M6 | Measurement: Claude's recorded drafts, Sonnet against Haiku against the template | I2, I3 | done (2026-11-11) |
 | M7 | Showcase: README, screenshots, walkthrough video, portfolio page | none | done (2026-11-11) |
+| M8 | Public demo: demo mode, one-click logins, the patient's email, the daily limit on live drafts, resets | K1–K10 | in progress |
 
 Each milestone ends with a code review and an evidence page.
