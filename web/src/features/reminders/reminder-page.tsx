@@ -56,7 +56,7 @@ export function ReminderPage() {
         description={`${kindLabel(data.kind)} · reminder ${data.number} of 3 · due by ${formatDate(data.due_by)}`}
       />
       {timeline.isError ? null : <RecallWindow timeline={timeline.data} dueBy={data.due_by} />}
-      <section aria-label="Reminder" className="overflow-hidden rounded-lg border bg-card">
+      <section aria-label="Reminder" className="overflow-hidden rounded-xl border bg-card">
         <Why reminder={data} />
         <DraftStatus reminder={data} />
         {editing ? (
@@ -68,7 +68,7 @@ export function ReminderPage() {
           <Actions reminder={data} onEdit={() => setEditing(true)} />
         ) : null}
         {!isCoordinator && me.data ? (
-          <p className="border-t bg-muted/50 px-4 py-3 text-sm text-muted-foreground">
+          <p className="border-t bg-muted px-4 py-3 text-sm text-muted-foreground md:px-5">
             Only a care coordinator can approve or change this reminder.
           </p>
         ) : null}
@@ -81,7 +81,7 @@ export function ReminderPage() {
 /** Why the patient is due, for staff only; the reminder never says. */
 function Why({ reminder }: { reminder: ReminderView }) {
   return (
-    <div className="flex flex-col gap-1 border-b px-4 py-3 text-sm">
+    <div className="flex flex-col gap-1 border-b px-4 py-3.5 text-sm md:px-5">
       <p>
         <span className="font-medium">Why:</span> {reminder.reason}
       </p>
@@ -100,7 +100,7 @@ function Why({ reminder }: { reminder: ReminderView }) {
 function DraftStatus({ reminder }: { reminder: ReminderView }) {
   const draft = reminder.draft
   return (
-    <div className="flex flex-col gap-3 border-b px-4 py-3">
+    <div className="flex flex-col gap-3 border-b px-4 py-3.5 md:px-5">
       <p className="text-sm text-muted-foreground">
         <span className="font-medium text-foreground">{sourceLabel(draft.source)}</span>
         {draft.grade > 0 ? <> · reading grade {draft.grade.toFixed(1)}</> : null}
@@ -108,7 +108,7 @@ function DraftStatus({ reminder }: { reminder: ReminderView }) {
       {reminder.finished ? <Finished reminder={reminder} /> : null}
       {reminder.delivery && !reminder.finished ? <Delivery reminder={reminder} /> : null}
       {reminder.approved_at ? (
-        <Notice tone="info">
+        <Notice tone="done">
           <CircleCheckIcon />
           <AlertTitle>Approved</AlertTitle>
           <AlertDescription>
@@ -163,7 +163,7 @@ function Finished({ reminder }: { reminder: ReminderView }) {
     finishedText[reminder.finished as keyof typeof finishedText] ?? finishedText.sent
   const sentAt = reminder.delivery?.sent_at
   return (
-    <Notice tone="info">
+    <Notice tone={reminder.finished === "sent" ? "done" : "stopped"}>
       <CircleCheckIcon />
       <AlertTitle>{title}</AlertTitle>
       <AlertDescription>
@@ -181,7 +181,7 @@ function Delivery({ reminder }: { reminder: ReminderView }) {
   if (!delivery) return null
   if (delivery.status === "queued") {
     return (
-      <Notice tone="info">
+      <Notice tone="waiting">
         <CircleCheckIcon />
         <AlertTitle>Waiting to go</AlertTitle>
         <AlertDescription>{delivery.detail ?? "It goes out at the next send."}</AlertDescription>
@@ -205,13 +205,17 @@ function Notice({
   tone,
   children,
 }: {
-  tone: "info" | "failed" | "caution"
+  tone: "done" | "waiting" | "stopped" | "failed" | "caution"
   children: React.ReactNode
 }) {
+  // The state colours: green for approved and sent, marigold for waiting to
+  // go, grey for stopped, red for a failed check, amber for worth a look.
   const styles = {
-    info: "border-0 bg-muted",
-    failed: "border-0 bg-destructive/[0.06]",
-    caution: "border-0 bg-warning/10",
+    done: "border-0 bg-success-soft *:[svg]:text-success",
+    waiting: "border-0 bg-due-soft *:[svg]:text-due-foreground",
+    stopped: "border-0 bg-stopped-soft *:[svg]:text-muted-foreground",
+    failed: "border-0 bg-destructive/[0.07]",
+    caution: "border-0 bg-warning/15",
   } as const
   const variant = tone === "failed" ? "destructive" : tone === "caution" ? "warning" : "default"
   return (
@@ -225,12 +229,10 @@ function Notice({
 function Texts({ reminder }: { reminder: ReminderView }) {
   return (
     <div className="grid gap-px bg-border md:grid-cols-2">
-      <div className="flex flex-col gap-2 bg-card p-4">
-        <h2 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-          As the patient will read it
-        </h2>
+      <div className="flex flex-col gap-2 bg-card p-4 md:p-5">
+        <h2 className="text-sm font-semibold">As the patient will read it</h2>
         {reminder.preview ? (
-          <p className="leading-relaxed whitespace-pre-line">{reminder.preview}</p>
+          <p className="max-w-[65ch] leading-relaxed whitespace-pre-line">{reminder.preview}</p>
         ) : (
           <>
             <p className="leading-relaxed whitespace-pre-line text-muted-foreground">
@@ -242,10 +244,8 @@ function Texts({ reminder }: { reminder: ReminderView }) {
           </>
         )}
       </div>
-      <div className="flex flex-col gap-2 bg-card p-4">
-        <h2 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-          The clinic's template
-        </h2>
+      <div className="flex flex-col gap-2 bg-muted/60 p-4 md:p-5">
+        <h2 className="text-sm font-semibold text-muted-foreground">The clinic's template</h2>
         <p className="leading-relaxed whitespace-pre-line text-muted-foreground">
           {reminder.template}
         </p>
@@ -261,7 +261,7 @@ function Editor({ reminder, onDone }: { reminder: ReminderView; onDone: () => vo
   const [text, setText] = useState(reminder.draft.text || reminder.template)
   const edit = useEdit(reminder.id)
   return (
-    <div className="flex flex-col gap-3 p-4">
+    <div className="flex flex-col gap-3 p-4 md:p-5">
       <label htmlFor="reminder-text" className="text-sm font-medium">
         Edit the reminder
       </label>
@@ -300,7 +300,7 @@ function Actions({ reminder, onEdit }: { reminder: ReminderView; onEdit: () => v
   const error = approve.error ?? template.error ?? redraft.error
   const busy = approve.isPending || template.isPending || redraft.isPending
   return (
-    <div className="flex flex-col gap-3 border-t bg-muted/50 px-4 py-3">
+    <div className="flex flex-col gap-3 border-t bg-muted px-4 py-3 md:px-5">
       {error ? <SaveError error={error} /> : null}
       <div className="flex flex-wrap gap-2">
         {draft.problems.length === 0 &&
@@ -351,9 +351,9 @@ function Timeline({ followUp }: { followUp: string }) {
       ) : timeline.isError ? (
         <QueryError error={timeline.error} />
       ) : (
-        <ol className="flex flex-col gap-2 text-sm">
+        <ol className="flex flex-col divide-y text-sm">
           {timeline.data.map((entry, index) => (
-            <li key={`${entry.at}-${index}`} className="flex flex-wrap gap-x-3">
+            <li key={`${entry.at}-${index}`} className="flex flex-wrap gap-x-3 py-2 first:pt-0">
               <span className="text-muted-foreground tabular-nums">{formatDateTime(entry.at)}</span>
               <span className="font-medium">{actionLabel(entry.action)}</span>
               <span className="text-muted-foreground">by {entry.actor}</span>
