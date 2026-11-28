@@ -81,7 +81,7 @@ function Account({ clinicName, who }: { clinicName?: string; who?: string }) {
     onSettled: () => location.assign("/login"),
   })
   return (
-    <div className="flex items-center gap-4">
+    <div className="flex w-full items-center justify-between gap-4 sm:w-auto">
       <div className="flex flex-col gap-0.5 text-sm leading-tight sm:items-end">
         {clinicName ? (
           <span className="font-semibold">{clinicName}</span>
