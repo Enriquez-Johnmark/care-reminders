@@ -72,7 +72,7 @@ export function QueuePage() {
       ) : (
         <>
           <Summary rows={queue.data} />
-          <div className="overflow-hidden rounded-lg border bg-card">
+          <div className="overflow-hidden rounded-xl border bg-card">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -90,13 +90,16 @@ export function QueuePage() {
                       <TableCell className="font-medium whitespace-normal">
                         <Link
                           to={`/reminders/${row.id}`}
-                          className="underline-offset-4 hover:underline"
+                          className="font-semibold decoration-primary/50 hover:text-primary hover:underline"
                         >
                           {row.patient_name}
                         </Link>
-                        <span className="block font-normal text-muted-foreground">
+                        <span className="mt-0.5 block font-normal text-muted-foreground">
                           {kindLabel(row.kind)} · reminder {row.number} of 3
                           {row.contact_another_way ? " · contact another way" : ""}
+                        </span>
+                        <span className="mt-0.5 block font-normal text-muted-foreground tabular-nums sm:hidden">
+                          Due by {formatDate(row.due_by)}
                         </span>
                       </TableCell>
                       <TableCell className="hidden whitespace-normal text-muted-foreground md:table-cell">
@@ -105,7 +108,7 @@ export function QueuePage() {
                       <TableCell>
                         <Status tone={status.variant}>{status.label}</Status>
                       </TableCell>
-                      <TableCell className="hidden text-muted-foreground tabular-nums sm:table-cell">
+                      <TableCell className="hidden font-medium tabular-nums sm:table-cell">
                         {formatDate(row.due_by)}
                       </TableCell>
                     </TableRow>
@@ -120,20 +123,33 @@ export function QueuePage() {
   )
 }
 
-/** How many reminders are ready, blocked and approved. */
+const summaryDots = {
+  waiting: "bg-due ring-1 ring-due-foreground/35",
+  blocked: "bg-destructive",
+  approved: "bg-success",
+} as const
+
+/** How many reminders are ready, blocked and approved, each beside the dot
+ *  its rows carry. */
 function Summary({ rows }: { rows: QueueRow[] }) {
   const count = (status: string) => rows.filter((row) => row.status === status).length
-  const parts = [
-    [count("waiting"), "ready to review"],
-    [count("blocked"), "blocked by a check"],
-    [count("approved"), "approved"],
-  ].filter(([n]) => n !== 0)
+  const parts = (
+    [
+      ["waiting", "ready to review"],
+      ["blocked", "blocked by a check"],
+      ["approved", "approved"],
+    ] as const
+  )
+    .map(([status, label]) => ({ status, label, n: count(status) }))
+    .filter(({ n }) => n !== 0)
   return (
-    <p className="text-sm text-muted-foreground">
-      {parts.map(([n, label], index) => (
-        <span key={label}>
-          {index > 0 ? " · " : null}
-          <span className="font-medium text-foreground tabular-nums">{n}</span> {label}
+    <p className="-mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted-foreground">
+      {parts.map(({ status, label, n }) => (
+        <span key={status} className="inline-flex items-center gap-2">
+          <span aria-hidden className={`size-2.5 rounded-full ${summaryDots[status]}`} />
+          <span>
+            <span className="font-semibold text-foreground tabular-nums">{n}</span> {label}
+          </span>
         </span>
       ))}
     </p>
@@ -143,7 +159,7 @@ function Summary({ rows }: { rows: QueueRow[] }) {
 /** What a fetch did. */
 function Fetched({ outcome }: { outcome: FetchView }) {
   return (
-    <div role="status" className="rounded-lg border bg-card px-4 py-3 text-sm">
+    <div role="status" className="rounded-xl bg-muted px-4 py-3 text-sm">
       <p>
         From <span className="font-medium">{outcome.server}</span>:{" "}
         <span className="tabular-nums">{outcome.new}</span> new patients,{" "}
