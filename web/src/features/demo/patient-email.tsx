@@ -67,7 +67,7 @@ function Reply({ reminder }: { reminder: string }) {
     return (
       <Alert className="border-0 bg-success-soft *:[svg]:text-success">
         <CircleCheckIcon />
-        <AlertTitle>The patient replied</AlertTitle>
+        <AlertTitle>Reply taken in</AlertTitle>
         <AlertDescription>
           Their reply stopped this follow-up's reminders. It's on the{" "}
           <Link to="/replies" className="font-medium underline underline-offset-4">

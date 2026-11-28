@@ -1,5 +1,6 @@
 import { ChevronLeftIcon, CircleAlertIcon, CircleCheckIcon, TriangleAlertIcon } from "lucide-react"
-import { useState } from "react"
+import { useQueryClient } from "@tanstack/react-query"
+import { useEffect, useState } from "react"
 import { Link, useParams } from "react-router"
 
 import type { ReminderView } from "@/api/generated/ReminderView"
@@ -13,6 +14,7 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
+import { reminderKeys } from "@/app/query-keys"
 import { formatDate, formatDateTime, formatDateTimeIn } from "@/lib/dates"
 import { actionLabel, checkLabel, kindLabel, sourceLabel } from "@/lib/labels"
 import {
@@ -37,6 +39,16 @@ export function ReminderPage() {
   const me = useMe()
   const timeline = useTimeline(reminder.data?.follow_up)
   const [editing, setEditing] = useState(false)
+  // The worker sends in the background: once the email's state changes,
+  // the timeline and the recall window read it again.
+  const queryClient = useQueryClient()
+  const followUp = reminder.data?.follow_up
+  const deliveryStatus = reminder.data?.delivery?.status
+  useEffect(() => {
+    if (followUp && deliveryStatus) {
+      void queryClient.invalidateQueries({ queryKey: reminderKeys.timeline(followUp) })
+    }
+  }, [queryClient, followUp, deliveryStatus])
 
   if (reminder.isPending) return <Skeleton className="h-96 w-full" />
   if (reminder.isError) return <QueryError error={reminder.error} />
@@ -181,6 +193,18 @@ function Finished({ reminder }: { reminder: ReminderView }) {
 function Delivery({ reminder }: { reminder: ReminderView }) {
   const delivery = reminder.delivery
   if (!delivery) return null
+  // Gone, and about to be marked finished.
+  if (delivery.status === "sent") {
+    return (
+      <Notice tone="done">
+        <CircleCheckIcon />
+        <AlertTitle>Sent</AlertTitle>
+        <AlertDescription>
+          {delivery.sent_at ? `Sent on ${formatDateTime(delivery.sent_at)}.` : "It has gone."}
+        </AlertDescription>
+      </Notice>
+    )
+  }
   if (delivery.status === "queued") {
     return (
       <Notice tone="waiting">
