@@ -17,8 +17,19 @@ export default defineConfig({
   projects: [
     {
       name: "desktop",
+      testIgnore: /demo\.spec\.ts/,
       use: {
         ...devices["Desktop Chrome"],
+        launchOptions: { executablePath: process.env.CHROMIUM_PATH },
+      },
+    },
+    {
+      // The public demo (M8), against a second server in demo mode.
+      name: "demo",
+      testMatch: /demo\.spec\.ts/,
+      use: {
+        ...devices["Desktop Chrome"],
+        baseURL: process.env.E2E_DEMO_BASE_URL ?? "http://127.0.0.1:3001",
         launchOptions: { executablePath: process.env.CHROMIUM_PATH },
       },
     },

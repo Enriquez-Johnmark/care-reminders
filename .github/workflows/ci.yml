@@ -127,8 +127,9 @@ jobs:
       - name: Install the pinned toolchain (rust-toolchain.toml)
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+      # With the test clock (CARE_REMINDERS_NOW), which only the demo server uses.
       - name: Build the server
-        run: cargo build --locked
+        run: cargo build --locked --features failpoints
       - uses: pnpm/action-setup@v4
         with:
           package_json_file: web/package.json
@@ -162,12 +163,22 @@ jobs:
           psql "$DATABASE_URL" -c "update fhir_servers set last_fetched_at = now()"
           WORKER_TICK_SECS=2 nohup $bin serve > server.log 2>&1 &
           for _ in $(seq 1 30); do curl -sf http://127.0.0.1:3000/health && break; sleep 1; done
+      # The public demo (M8) on its own database, with no cooldown between
+      # resets and its clock at 10 am on a Tuesday in New York, inside the
+      # sending hours, so its reminders go out while the test watches.
+      - name: Start the public demo beside it
+        run: |
+          psql "$DATABASE_URL" -c "create database care_reminders_demo"
+          DEMO_MODE=1 DEMO_RESET_COOLDOWN_MINUTES=0 WORKER_TICK_SECS=2 CARE_REMINDERS_NOW=2026-11-10T15:00:00Z \
+            DATABASE_URL=postgres://care_reminders:care_reminders@localhost:5432/care_reminders_demo \
+            BIND_ADDR=127.0.0.1:3001 nohup ./target/debug/care-reminders serve > demo.log 2>&1 &
+          for _ in $(seq 1 30); do curl -sf http://127.0.0.1:3001/api/demo && break; sleep 1; done
       - name: Browser tests
         working-directory: web
         run: pnpm e2e
-      - name: Server log
+      - name: Server logs
         if: failure()
-        run: cat server.log
+        run: cat server.log demo.log
 
   dependencies:
     runs-on: ubuntu-24.04
