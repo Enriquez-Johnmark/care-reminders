@@ -45,8 +45,8 @@ export function ActivityPage() {
         title="Activity"
         description="Every fetch, choice, draft, check and review step: who did it and when."
       />
-      <div className="flex flex-wrap gap-3">
-        <div className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap gap-3 rounded-xl bg-muted p-3">
+        <div className="flex min-w-56 flex-1 flex-col gap-1.5 sm:flex-none">
           <label htmlFor="actor" className="text-sm font-medium">
             Person
           </label>
@@ -62,7 +62,7 @@ export function ActivityPage() {
             }}
           />
         </div>
-        <div className="flex flex-col gap-1.5">
+        <div className="flex min-w-56 flex-1 flex-col gap-1.5 sm:flex-none">
           <label htmlFor="action" className="text-sm font-medium">
             Step
           </label>
@@ -85,11 +85,11 @@ export function ActivityPage() {
       ) : activity.isError ? (
         <QueryError error={activity.error} />
       ) : activity.data.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
+        <p className="rounded-xl bg-muted px-4 py-6 text-sm text-muted-foreground">
           {actor || action ? "Nothing matches these filters." : "Nothing has happened yet."}
         </p>
       ) : (
-        <div className="overflow-hidden rounded-lg border bg-card">
+        <div className="overflow-hidden rounded-xl border bg-card">
           <Table>
             <TableHeader>
               <TableRow>
@@ -105,7 +105,7 @@ export function ActivityPage() {
                   <TableCell className="text-muted-foreground tabular-nums">
                     {formatDateTime(entry.at)}
                   </TableCell>
-                  <TableCell>{actionLabel(entry.action)}</TableCell>
+                  <TableCell className="font-medium">{actionLabel(entry.action)}</TableCell>
                   <TableCell>{entry.actor}</TableCell>
                   <TableCell className="whitespace-normal">
                     <span className="text-muted-foreground">{summary(entry)}</span>
