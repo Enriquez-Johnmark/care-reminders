@@ -110,7 +110,9 @@ async fn reset(State(state): State<AppState>) -> Result<Response, ApiError> {
             let cookie = format!("{SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax");
             Ok(([(header::SET_COOKIE, cookie)], Json(serde_json::json!({}))).into_response())
         }
-        Err(err @ DemoError::TooSoon { .. }) => Err(ApiError::Refused(StatusCode::TOO_MANY_REQUESTS, err.to_string())),
+        Err(err @ (DemoError::TooSoon { .. } | DemoError::Busy)) => {
+            Err(ApiError::Refused(StatusCode::TOO_MANY_REQUESTS, err.to_string()))
+        }
         Err(err) => Err(ApiError::internal(err)),
     }
 }

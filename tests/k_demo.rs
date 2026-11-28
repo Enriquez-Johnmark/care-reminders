@@ -123,3 +123,50 @@ async fn k8_the_demo_resets_by_itself_once_a_day_by_the_clock_and_not_again_that
     clock.advance(time::Duration::hours(1));
     assert_eq!(demo.reset_if_due().await.unwrap(), None, "once a day");
 }
+
+#[sqlx::test(migrator = "care_reminders::MIGRATOR")]
+async fn k6_a_reset_that_failed_partway_is_left_alone_and_holds_nothing_back(pool: PgPool) {
+    let clock = clock();
+    let demo = Demo::new(pool.clone(), clock.clone(), Settings::default());
+    let done = demo.reset().await.unwrap();
+    let coordinator = demo.session(DemoPerson::Coordinator).await.unwrap();
+    let drafter = Drafter::new(pool.clone(), clock.clone(), Some(Fake(Some(GOOD_DRAFT))));
+    assert_eq!(drafter.draft_due().await.unwrap(), 40);
+
+    // A later reset made its clinic, then failed before its logins.
+    clock.advance(time::Duration::minutes(20));
+    let failed = common::practice(&pool, clock.clone()).await;
+    sqlx::query("insert into demo_clinics (tenant_id, created_at) values ($1, $2)")
+        .bind(failed.as_uuid())
+        .bind(care_reminders::engine::clock::Clock::now(clock.as_ref()))
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(drafter.draft_due().await.unwrap(), 0, "the sweeps leave it alone");
+    assert_eq!(demo.session(DemoPerson::Coordinator).await.unwrap(), coordinator);
+    // Nor does it count as a reset for the cooldown or the nightly one.
+    assert_ne!(demo.reset().await.unwrap(), done);
+}
+
+#[sqlx::test(migrator = "care_reminders::MIGRATOR")]
+async fn k7_a_reset_while_another_runs_is_refused_at_once(pool: PgPool) {
+    let clock = clock();
+    let demo = Demo::new(pool.clone(), clock.clone(), Settings::default());
+    let mut running = pool.begin().await.unwrap();
+    sqlx::query("select pg_advisory_xact_lock(7161130662213477741)")
+        .execute(&mut *running)
+        .await
+        .unwrap();
+    let refused = demo.reset().await.unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "The demo is being reset right now. Try again in a minute."
+    );
+    assert_eq!(
+        demo.reset_if_due().await.unwrap(),
+        None,
+        "the nightly one tries again later"
+    );
+    running.rollback().await.unwrap();
+    demo.reset().await.unwrap();
+}

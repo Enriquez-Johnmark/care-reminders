@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update demo_clinics set administrator_session = $2, coordinator_session = $3 where tenant_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dd6718424e259ed4d1eb9de0e9347f36684a119189f00fe39df5116230966611"
+}

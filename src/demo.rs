@@ -274,6 +274,9 @@ pub enum DemoError {
         /// How long until the next reset is possible.
         wait: Duration,
     },
+    /// Another reset is running.
+    #[error("The demo is being reset right now. Try again in a minute.")]
+    Busy,
     /// The engine wouldn't log a demo person in.
     #[error("the engine didn't log {0} in")]
     NotLoggedIn(String),
@@ -326,42 +329,50 @@ impl Demo {
     }
 
     /// The nightly reset (K8): a fresh clinic when there is none yet, or the
-    /// newest was made before the clinic's day began; `None` otherwise. A
-    /// visitor's recent reset doesn't hold it back.
+    /// newest was made before the clinic's day began; `None` otherwise, or
+    /// while another reset runs (it tries again later). A visitor's recent
+    /// reset doesn't hold it back.
     pub async fn reset_if_due(&self) -> Result<Option<ClinicId>, DemoError> {
         let zone = self.settings.time_zone.clone();
-        self.reset_when(move |newest, now| match newest {
-            None => Ok(true),
-            Some(at) => Ok(local_day(at, &zone)? < local_day(now, &zone)?),
-        })
-        .await
+        let made = self
+            .reset_when(move |newest, now| match newest {
+                None => Ok(true),
+                Some(at) => Ok(local_day(at, &zone)? < local_day(now, &zone)?),
+            })
+            .await;
+        match made {
+            Err(DemoError::Busy) => Ok(None),
+            other => other,
+        }
     }
 
-    /// Makes a new demo clinic if `due`, given when the newest was made and
-    /// the time now, says so. One at a time: a second waits for the first,
-    /// then sees it.
+    /// Makes a new demo clinic if `due`, given when the newest finished one
+    /// was made and the time now, says so. One at a time: while one runs,
+    /// another is refused at once rather than holding a connection to wait.
     async fn reset_when(
         &self,
         due: impl FnOnce(Option<OffsetDateTime>, OffsetDateTime) -> Result<bool, DemoError>,
     ) -> Result<Option<ClinicId>, DemoError> {
         let mut tx = self.pool.begin().await?;
-        sqlx::query!("select pg_advisory_xact_lock($1)", RESET_LOCK)
-            .execute(&mut *tx)
-            .await?;
-        let newest = sqlx::query_scalar!("select max(created_at) from demo_clinics")
+        let locked = sqlx::query_scalar!(r#"select pg_try_advisory_xact_lock($1) as "locked!""#, RESET_LOCK)
             .fetch_one(&mut *tx)
             .await?;
+        if !locked {
+            return Err(DemoError::Busy);
+        }
+        let newest =
+            sqlx::query_scalar!("select max(created_at) from demo_clinics where coordinator_session is not null")
+                .fetch_one(&mut *tx)
+                .await?;
         if !due(newest, self.clock.now())? {
             return Ok(None);
         }
         let (clinic, administrator, coordinator) = self.new_clinic().await?;
         sqlx::query!(
-            "insert into demo_clinics (tenant_id, administrator_session, coordinator_session, created_at)
-             values ($1, $2, $3, $4)",
+            "update demo_clinics set administrator_session = $2, coordinator_session = $3 where tenant_id = $1",
             clinic.as_uuid(),
             administrator,
             coordinator,
-            self.clock.now(),
         )
         .execute(&mut *tx)
         .await?;
@@ -369,15 +380,17 @@ impl Demo {
         Ok(Some(clinic))
     }
 
-    /// The shared session of `person` in the newest demo clinic, if there is one.
+    /// The shared session of `person` in the newest finished demo clinic,
+    /// if there is one.
     pub async fn session(&self, person: DemoPerson) -> Result<Option<String>, DemoError> {
         let newest = sqlx::query!(
             "select administrator_session, coordinator_session from demo_clinics
+             where coordinator_session is not null
              order by created_at desc limit 1"
         )
         .fetch_optional(&self.pool)
         .await?;
-        Ok(newest.map(|row| match person {
+        Ok(newest.and_then(|row| match person {
             DemoPerson::Administrator => row.administrator_session,
             DemoPerson::Coordinator => row.coordinator_session,
         }))
@@ -409,6 +422,15 @@ impl Demo {
         let clinic = Accounts::new(self.pool.clone(), self.clock.clone())
             .create(CLINIC_NAME, &administrator)
             .await?;
+        // Listed at once, without its sessions: if a step below fails, the
+        // sweeps still know it as a demo clinic and leave it alone (K6).
+        sqlx::query!(
+            "insert into demo_clinics (tenant_id, created_at) values ($1, $2)",
+            clinic.as_uuid(),
+            self.clock.now(),
+        )
+        .execute(&self.pool)
+        .await?;
         Rules::new(self.pool.clone(), self.clock.clone())
             .install_defaults(clinic, ACTOR)
             .await?;

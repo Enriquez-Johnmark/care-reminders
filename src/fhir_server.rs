@@ -313,7 +313,9 @@ impl FhirServers {
             "select s.tenant_id from fhir_servers s
              where (s.last_fetched_at is null or s.last_fetched_at <= $1)
                and not exists (select 1 from demo_clinics d where d.tenant_id = s.tenant_id
-                               and d.created_at < (select max(created_at) from demo_clinics))
+                               and (d.coordinator_session is null
+                                    or d.created_at < (select max(created_at) from demo_clinics
+                                                       where coordinator_session is not null)))
              order by s.tenant_id",
             due_before
         )

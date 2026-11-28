@@ -1,12 +1,12 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select pg_advisory_xact_lock($1)",
+  "query": "select pg_try_advisory_xact_lock($1) as \"locked!\"",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "pg_advisory_xact_lock",
-        "type_info": "Void",
+        "name": "locked!",
+        "type_info": "Bool",
         "origin": "Expression"
       }
     ],
@@ -19,5 +19,5 @@
       null
     ]
   },
-  "hash": "570d39a796d40969ce8b5f8a1e2b6b63f04e5353805165e0b76db8583c393762"
+  "hash": "c92ac8ae948c7bda88dbc85b8960aafdcb7ecdb054cd1ac75a7e35d51aae9108"
 }

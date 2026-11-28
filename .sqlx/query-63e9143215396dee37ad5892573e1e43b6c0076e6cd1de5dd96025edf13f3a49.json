@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select administrator_session, coordinator_session from demo_clinics\n             order by created_at desc limit 1",
+  "query": "select administrator_session, coordinator_session from demo_clinics\n             where coordinator_session is not null\n             order by created_at desc limit 1",
   "describe": {
     "columns": [
       {
@@ -30,9 +30,9 @@
       "Left": []
     },
     "nullable": [
-      false,
-      false
+      true,
+      true
     ]
   },
-  "hash": "bee2e732030e7f243081570dc9a8b65534eb8454bcc6582c9cddd3f5b6198b46"
+  "hash": "63e9143215396dee37ad5892573e1e43b6c0076e6cd1de5dd96025edf13f3a49"
 }

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select max(created_at) from demo_clinics",
+  "query": "select max(created_at) from demo_clinics where coordinator_session is not null",
   "describe": {
     "columns": [
       {
@@ -17,5 +17,5 @@
       null
     ]
   },
-  "hash": "f51de99d93ec1f43812cd6cedc125b6c6cf76bec81a2c8ecb4ab448b76fdfdec"
+  "hash": "55338d8fe9a91969d4716fdc261375afa0315d20e7d49fd160fcd5a40e3bf063"
 }
