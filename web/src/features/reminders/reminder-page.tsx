@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
-import { formatDate, formatDateTime } from "@/lib/dates"
+import { formatDate, formatDateTime, formatDateTimeIn } from "@/lib/dates"
 import { actionLabel, checkLabel, kindLabel, sourceLabel } from "@/lib/labels"
 import {
   useApprove,
@@ -23,6 +23,7 @@ import {
   useTemplate,
   useTimeline,
 } from "@/features/reminders/queries"
+import { PatientEmail } from "@/features/demo/patient-email"
 import { RecallWindow } from "@/features/reminders/recall-window"
 import { SkipDialog } from "@/features/reminders/skip-dialog"
 
@@ -73,6 +74,7 @@ export function ReminderPage() {
           </p>
         ) : null}
       </section>
+      <PatientEmail reminder={data.id} sent={data.delivery?.status === "sent"} />
       <Timeline followUp={data.follow_up} />
     </>
   )
@@ -184,7 +186,22 @@ function Delivery({ reminder }: { reminder: ReminderView }) {
       <Notice tone="waiting">
         <CircleCheckIcon />
         <AlertTitle>Waiting to go</AlertTitle>
-        <AlertDescription>{delivery.detail ?? "It goes out at the next send."}</AlertDescription>
+        <AlertDescription>
+          {delivery.detail ? <p>{sentence(delivery.detail)}</p> : null}
+          <p>
+            {delivery.goes_at ? (
+              <>
+                It will go out on{" "}
+                <span className="font-medium tabular-nums">
+                  {formatDateTimeIn(delivery.goes_at, reminder.time_zone)}
+                </span>
+                , clinic time.
+              </>
+            ) : (
+              "It goes out at the next send."
+            )}
+          </p>
+        </AlertDescription>
       </Notice>
     )
   }
@@ -199,6 +216,13 @@ function Delivery({ reminder }: { reminder: ReminderView }) {
       </AlertDescription>
     </Notice>
   )
+}
+
+/** A reason as a sentence: a capital first letter and a full stop. */
+function sentence(text: string) {
+  const trimmed = text.trim()
+  const capital = trimmed.charAt(0).toUpperCase() + trimmed.slice(1)
+  return /[.!?]$/.test(capital) ? capital : `${capital}.`
 }
 
 function Notice({

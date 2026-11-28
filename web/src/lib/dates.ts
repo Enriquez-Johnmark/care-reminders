@@ -37,3 +37,18 @@ const shortDateFormat = new Intl.DateTimeFormat("en-US", {
 export function formatShortDate(day: string) {
   return shortDateFormat.format(new Date(`${day}T00:00:00Z`))
 }
+
+/** An RFC 3339 moment in the time zone `zone` names, with that zone's short
+ *  name: "Tue, Nov 10, 2026, 8:00 AM EST". */
+export function formatDateTimeIn(moment: string, zone: string) {
+  return new Intl.DateTimeFormat("en-US", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: zone,
+    timeZoneName: "short",
+  }).format(new Date(moment))
+}

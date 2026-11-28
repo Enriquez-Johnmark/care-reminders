@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/table"
 import { formatDate } from "@/lib/dates"
 import { kindLabel, statusLabel } from "@/lib/labels"
+import { TryThis } from "@/features/demo/try-this"
 import { useFetchFromServer, useQueue } from "@/features/reminders/queries"
 
 /** The reminders waiting for the care coordinator: drafts that passed every
@@ -53,6 +54,7 @@ export function QueuePage() {
           </Button>
         ) : null}
       </PageHeader>
+      <TryThis role={me.data?.role} />
       {fetch.isError ? <SaveError error={fetch.error} /> : null}
       {fetch.isSuccess ? <Fetched outcome={fetch.data} /> : null}
       {queue.isPending ? (

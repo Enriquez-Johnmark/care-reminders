@@ -25,6 +25,13 @@ export function useReminder(id: string) {
   return useQuery({
     queryKey: reminderKeys.detail(id),
     queryFn: () => api<ReminderView>("GET", `/api/reminders/${id}`),
+    // An approved email waiting to go: read again soon to show when it will
+    // go, then less often until it has gone.
+    refetchInterval: (query) => {
+      const delivery = query.state.data?.delivery
+      if (delivery?.status !== "queued") return false
+      return delivery.goes_at ? 30_000 : 2_000
+    },
   })
 }
 
