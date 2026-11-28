@@ -33,3 +33,7 @@ Approved by the owner, newest last.
 
 - **Standing approval:** the owner approved in advance every recommendation put to them ("approved if it's your recommendation, yes to all"). Each decision taken under it is marked *(standing approval)*.
 - **An overdue follow-up's date** *(standing approval)*: once the date to book by has passed, a reminder never gives it. "by", "before", "prior to", "preceding" or "until" `{due_by}` becomes "as soon as you can"; a draft that gives the date in any other words can't be filled, so the coordinator uses the template or rewords it.
+
+## 2026-11-28
+
+- **Each product gets its own look,** at the owner's request ("all of our projects and products are the same UI, make it different UI"); method: Impeccable's playbooks. Care Reminders becomes the recall postcard: Figtree, a deep brick shell on a white ground, marigold for due, green for booked, grey for stopped, and each follow-up's recall window drawn as a band across the weeks (`docs/frontend.md`). Pages, words, behaviour and the API are unchanged.
