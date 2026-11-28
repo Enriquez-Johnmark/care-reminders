@@ -212,10 +212,38 @@ fn clinic_option(args: &[String]) -> anyhow::Result<ClinicId> {
 /// worded by the live model with the owner's key, by recorded answers with
 /// `--recorded`, or by the clinic's template when there is neither.
 async fn work(args: &[String]) -> anyhow::Result<()> {
-    let model = choose_model(args.iter().any(|arg| arg == "--recorded"))?;
+    let recorded = args.iter().any(|arg| arg == "--recorded");
+    let model = choose_model(recorded)?;
+    let limit = daily_limit(demo_settings()?.as_ref(), recorded);
     let clock = clock()?;
-    run_worker(connect().await?, clock, model).await;
+    run_worker(connect().await?, clock, model, limit, None).await;
     Ok(())
+}
+
+/// Demo mode's settings when `DEMO_MODE` is `1` or `true`; refuses a real
+/// mailer (K4).
+fn demo_settings() -> anyhow::Result<Option<care_reminders::demo::Settings>> {
+    let on = std::env::var("DEMO_MODE").is_ok_and(|value| matches!(value.trim(), "1" | "true"));
+    if !on {
+        return Ok(None);
+    }
+    let settings =
+        care_reminders::demo::Settings::from_env(|name| std::env::var(name).ok()).context("demo mode won't start")?;
+    Ok(Some(settings))
+}
+
+/// The demo's daily limit on live drafts (K5), in demo mode with the live
+/// model; replayed recordings cost nothing and need none.
+fn daily_limit(
+    demo: Option<&care_reminders::demo::Settings>,
+    recorded: bool,
+) -> Option<care_reminders::demo::DailyLimit> {
+    let demo = demo.filter(|_| !recorded)?;
+    Some(care_reminders::demo::DailyLimit::new(
+        demo.daily_drafts,
+        &demo.time_zone,
+        care_reminders::model::Recorded::new(&drafting_model(), std::path::Path::new(care_reminders::model::DIR)),
+    ))
 }
 
 /// Recorded answers, the live model with the owner's key, or none.
@@ -231,15 +259,21 @@ fn choose_model(recorded: bool) -> anyhow::Result<Option<care_reminders::model::
     })
 }
 
-/// Runs the fetch and drafting sweeps every minute, for good. A failed pass
-/// is reported and tried again; it never stops the worker.
+/// Runs the fetch and drafting sweeps every minute, or at once when woken,
+/// for good. A failed pass is reported and tried again; it never stops the
+/// worker. Live drafts stay within the demo's daily `limit`, if given.
 async fn run_worker(
     pool: sqlx::PgPool,
     clock: Arc<dyn care_reminders::engine::clock::Clock>,
     model: Option<care_reminders::model::AnyModel>,
+    limit: Option<care_reminders::demo::DailyLimit>,
+    wake: Option<Arc<tokio::sync::Notify>>,
 ) {
     let servers = FhirServers::new(pool.clone(), clock.clone());
-    let drafter = care_reminders::reminders::Drafter::new(pool, clock, model);
+    let mut drafter = care_reminders::reminders::Drafter::new(pool, clock, model);
+    if let Some(limit) = limit {
+        drafter = drafter.with_daily_limit(limit);
+    }
     loop {
         match servers.fetch_due().await {
             Ok(done) => {
@@ -256,7 +290,12 @@ async fn run_worker(
             Ok(drafted) => println!("drafted {drafted} reminder(s)"),
             Err(err) => eprintln!("care-reminders: drafting failed: {err}"),
         }
-        tokio::time::sleep(worker_tick()).await;
+        match &wake {
+            Some(wake) => {
+                let _ = tokio::time::timeout(worker_tick(), wake.notified()).await;
+            }
+            None => tokio::time::sleep(worker_tick()).await,
+        }
     }
 }
 
@@ -275,17 +314,21 @@ const TICK: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// Runs the web app, the outbox sender (login emails go out at once) and the
 /// worker, until stopped. Development settings by default: the app on
-/// 127.0.0.1:3000 and email caught by Mailpit.
+/// 127.0.0.1:3000 and email caught by Mailpit. With `DEMO_MODE=1`, the
+/// public demo (M8) too: its addresses, its daily limit on live drafts and
+/// its nightly reset.
 async fn serve(recorded: bool) -> anyhow::Result<()> {
     use care_reminders::engine::mail::MailpitMailer;
     use care_reminders::engine::outbox::Sender;
-    use care_reminders::sending::{Sending, SendingRules, finish};
+    use care_reminders::sending::{Sending, finish};
     use care_reminders::web::{AppState, router};
 
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
     let setting = |name: &str, default: &str| std::env::var(name).unwrap_or_else(|_| default.to_owned());
+    // Checked first, so a demo never starts with a real mailer (K4).
+    let demo_settings = demo_settings()?;
     let bind = setting("BIND_ADDR", "127.0.0.1:3000");
     let base_url = setting("PUBLIC_BASE_URL", &format!("http://{bind}"));
     let pool = connect().await?;
@@ -315,13 +358,23 @@ async fn serve(recorded: bool) -> anyhow::Result<()> {
     if let Ok(dir) = std::env::var("WEB_DIR") {
         state = state.with_web_dir(std::path::Path::new(&dir));
     }
+    let demo = demo_settings
+        .clone()
+        .map(|settings| care_reminders::demo::Demo::new(pool.clone(), clock.clone(), settings));
+    if let Some(demo) = &demo {
+        state = state.with_demo(demo.clone());
+    }
+    if let Some(limit) = daily_limit(demo_settings.as_ref(), recorded) {
+        state = state.with_daily_limit(limit);
+    }
     let wake = state.sender_wake_up();
+    let wake_worker = state.worker_wake_up();
     let mailer = MailpitMailer::new(
         &setting("MAILPIT_URL", "http://localhost:8025"),
         &setting("MAIL_FROM_ADDRESS", "reminders@example-family-practice.test"),
     )
     .context("setting up Mailpit")?;
-    let rules = Arc::new(SendingRules::new(pool.clone(), clock.clone()));
+    let rules = sending_rules(&pool, clock.clone(), demo.is_some());
     let sender = Sender::new(pool.clone(), mailer, clock.clone(), rules);
     let (sender_pool, sender_clock) = (pool.clone(), clock.clone());
     tokio::spawn(async move {
@@ -339,7 +392,16 @@ async fn serve(recorded: bool) -> anyhow::Result<()> {
             let _ = tokio::time::timeout(TICK, wake.notified()).await;
         }
     });
-    tokio::spawn(run_worker(pool.clone(), clock.clone(), choose_model(recorded)?));
+    tokio::spawn(run_worker(
+        pool.clone(),
+        clock.clone(),
+        choose_model(recorded)?,
+        daily_limit(demo_settings.as_ref(), recorded),
+        Some(wake_worker.clone()),
+    ));
+    if let Some(demo) = demo {
+        spawn_nightly_reset(demo, wake_worker);
+    }
 
     let listener = tokio::net::TcpListener::bind(&bind)
         .await
@@ -351,6 +413,39 @@ async fn serve(recorded: bool) -> anyhow::Result<()> {
         })
         .await
         .context("serving")
+}
+
+/// The sending rules, checked at approval and before each send; in demo
+/// mode, after refusing any address outside the reserved test domains (K4).
+fn sending_rules(
+    pool: &sqlx::PgPool,
+    clock: Arc<dyn care_reminders::engine::clock::Clock>,
+    demo: bool,
+) -> Arc<dyn care_reminders::engine::outbox::PreSendCheck> {
+    let rules = care_reminders::sending::SendingRules::new(pool.clone(), clock);
+    if demo {
+        Arc::new(care_reminders::demo::ReservedRecipients::new(rules))
+    } else {
+        Arc::new(rules)
+    }
+}
+
+/// Makes the first demo clinic at once, then a fresh one each night, clinic
+/// time (K8), checking every minute; its first reminders are drafted at once.
+fn spawn_nightly_reset(demo: care_reminders::demo::Demo, wake_worker: Arc<tokio::sync::Notify>) {
+    tokio::spawn(async move {
+        loop {
+            match demo.reset_if_due().await {
+                Ok(Some(clinic)) => {
+                    tracing::info!(%clinic, "the demo was reset");
+                    wake_worker.notify_one();
+                }
+                Ok(None) => {}
+                Err(err) => tracing::error!(%err, "resetting the demo failed"),
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        }
+    });
 }
 
 /// The model that words the drafts (`LLM_MODEL`); Sonnet unless set.
@@ -383,7 +478,7 @@ fn live_model() -> anyhow::Result<Option<care_reminders::engine::llm::AnthropicC
 async fn outbox_drain() -> anyhow::Result<()> {
     use care_reminders::engine::mail::MailpitMailer;
     use care_reminders::engine::outbox::Sender;
-    use care_reminders::sending::{SendingRules, finish};
+    use care_reminders::sending::finish;
 
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
@@ -397,7 +492,7 @@ async fn outbox_drain() -> anyhow::Result<()> {
         &setting("MAIL_FROM_ADDRESS", "reminders@example-family-practice.test"),
     )
     .context("setting up Mailpit")?;
-    let rules = Arc::new(SendingRules::new(pool.clone(), clock.clone()));
+    let rules = sending_rules(&pool, clock.clone(), demo_settings()?.is_some());
     let report = Sender::new(pool.clone(), mailer, clock.clone(), rules)
         .drain_once(50)
         .await
