@@ -57,6 +57,49 @@ cargo run -- simulate-reply --clinic <the ID> --patient p01 --text "Thanks, I'll
 
 Made-up clinic, made-up patients: this repository contains no real patient data and names no real company.
 
+## Live demo
+
+A public demo of this app runs in **demo mode** (`DEMO_MODE=1`), for anyone with the link to try: a made-up clinic, made-up patients, live Claude with the owner's key, and a "Reset demo" button. Outside demo mode none of it exists and nothing below changes the app (`k1_*`).
+
+- **One-click logins:** the login page offers the administrator and the care coordinator, Carla Reyes, each with an "Enter" button and no email. Each demo person has one session, made at the reset and shared by every visitor, since the engine allows only 5 login links per address an hour; logging out only clears the visitor's own cookie (`k2_*`).
+- **The patient's side:** the reminder emails go only to Mailpit, so once a reminder is sent its page shows the email as the patient received it, opens its opt-out link (the opt-out page then shows the demo banner and a way back) and lets the visitor reply as the patient, which stops the follow-up and appears on Replies, just as a real reply would (`k3_*`, `k10_*`).
+- **The sending hours stay:** a reminder approved outside 8 am to 6 pm on weekdays, clinic time, waits, and its page says when it will go out (`k9_*`). The demo clinic's time zone is `DEMO_TIME_ZONE`, so the hours can match where the visitors are.
+- **Live Claude, capped:** at most `DEMO_DAILY_DRAFTS` live drafts a day (the clinic's day). Past it, a draft is Claude's recorded answer to the same request (every request the demo makes is recorded), else the clinic's template, and the review page says so; nothing past the limit is in the cost log. The limit of two new drafts per reminder stays (`k5_*`). Also set a monthly spending limit on the key in the Anthropic Console, ideally a key kept for the demo.
+- **Reset:** each reset is a new demo clinic: the made-up patients made for that day, their follow-ups chosen by the rules and their first reminders drafted in the background. Nothing is deleted, so the append-only activity log and outbox stay whole; the older demo clinics are left as they were, and the hourly fetch and the drafting sweep skip them (`k6_*`). Anyone may reset once every `DEMO_RESET_COOLDOWN_MINUTES`, and the page says when the next is possible (`k7_*`); the demo also resets by itself each night, clinic time (`k8_*`).
+- **Never a real email:** demo mode won't start with `RESEND_API_KEY` set or with Mailpit anywhere but this computer or beside it in Docker, and it sends nothing to an address outside the domains reserved for tests (`k4_*`).
+
+Its settings, read by `serve`:
+
+| Setting | Default | What it is |
+|---|---|---|
+| `DEMO_MODE` | off | `1` turns demo mode on |
+| `OWNER_ANTHROPIC_API_KEY` | unset | **Secret.** The owner's Claude key; without it the drafts are the clinic's template |
+| `MASTER_KEY` | none (required) | **Secret.** 64 hex digits; signs the opt-out links and reply codes |
+| `DATABASE_URL` | none (required) | **Secret** (holds the password). The demo's own Postgres database; migrations run at start |
+| `PUBLIC_BASE_URL` | `http://` + `BIND_ADDR` | Where links point: `https://reminders.johnmark.tech` (cookies are then `Secure`) |
+| `BIND_ADDR` | `127.0.0.1:3000` | Where the server listens |
+| `WEB_DIR` | unset | The built React app, `web/dist` |
+| `MAILPIT_URL` | `http://localhost:8025` | Mailpit on this computer, or a Docker service name such as `http://mailpit:8025` |
+| `DEMO_DAILY_DRAFTS` | `200` | Live model drafts a day |
+| `DEMO_RESET_COOLDOWN_MINUTES` | `10` | The least time between two visitors' resets |
+| `DEMO_TIME_ZONE` | `America/New_York` | The demo clinic's day, sending hours and nightly reset |
+| `DEMO_FHIR_URL` | unset | A FHIR server on this computer that the demo has to itself: each reset loads the made-up patients into it and fetches them, so the administrator can press "Fetch from the FHIR server"; without it, or if it fails, the reset saves the generator's records directly |
+| `LLM_MODEL` | `claude-sonnet-5-5` | The model that drafts |
+| `MAIL_FROM_ADDRESS`, `REPLY_DOMAIN` | `reminders@example-family-practice.test`, `replies.example-family-practice.test` | The made-up clinic's addresses |
+| `WORKER_TICK_SECS` | `60` | How often the worker drafts and fetches when nothing wakes it |
+| `RESEND_API_KEY` | must be unset | Demo mode refuses to start with it |
+
+To run it locally (Postgres and Mailpit from `docker compose up -d`):
+
+```bash
+psql postgres://care_reminders:care_reminders@localhost:5432/care_reminders -c "create database care_reminders_demo"
+pnpm --dir web install && pnpm --dir web build
+DEMO_MODE=1 DATABASE_URL=postgres://care_reminders:care_reminders@localhost:5432/care_reminders_demo \
+  BIND_ADDR=127.0.0.1:3001 WEB_DIR=web/dist cargo run -- serve   # http://127.0.0.1:3001
+```
+
+The browser tests of the demo run against such a server (`pnpm --dir web e2e --project demo`, with `E2E_DEMO_BASE_URL`); CI starts one with `DEMO_RESET_COOLDOWN_MINUTES=0` and, in a test build (`--features failpoints`), `CARE_REMINDERS_NOW` set inside the sending hours.
+
 ## Licence
 
 All rights reserved ([LICENSE](LICENSE)). The source is published to be read, not reused.
