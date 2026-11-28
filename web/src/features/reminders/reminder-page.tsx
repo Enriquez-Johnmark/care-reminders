@@ -23,6 +23,7 @@ import {
   useTemplate,
   useTimeline,
 } from "@/features/reminders/queries"
+import { RecallWindow } from "@/features/reminders/recall-window"
 import { SkipDialog } from "@/features/reminders/skip-dialog"
 
 /** One reminder: why the patient is due, the draft as the patient will read
@@ -33,6 +34,7 @@ export function ReminderPage() {
   const { id = "" } = useParams()
   const reminder = useReminder(id)
   const me = useMe()
+  const timeline = useTimeline(reminder.data?.follow_up)
   const [editing, setEditing] = useState(false)
 
   if (reminder.isPending) return <Skeleton className="h-96 w-full" />
@@ -53,6 +55,7 @@ export function ReminderPage() {
         title={data.patient_name}
         description={`${kindLabel(data.kind)} · reminder ${data.number} of 3 · due by ${formatDate(data.due_by)}`}
       />
+      {timeline.isError ? null : <RecallWindow timeline={timeline.data} dueBy={data.due_by} />}
       <section aria-label="Reminder" className="overflow-hidden rounded-lg border bg-card">
         <Why reminder={data} />
         <DraftStatus reminder={data} />

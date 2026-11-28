@@ -26,3 +26,14 @@ const dateFormat = new Intl.DateTimeFormat("en-US", {
 export function formatDate(day: string) {
   return dateFormat.format(new Date(`${day}T00:00:00Z`))
 }
+
+const shortDateFormat = new Intl.DateTimeFormat("en-US", {
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
+})
+
+/** A calendar date without its year, "2026-11-09" → "Nov 9": a week's label. */
+export function formatShortDate(day: string) {
+  return shortDateFormat.format(new Date(`${day}T00:00:00Z`))
+}
