@@ -15,3 +15,8 @@ export const activityKeys = {
 export const replyKeys = {
   list: () => ["replies"] as const,
 }
+
+export const demoKeys = {
+  info: () => ["demo"] as const,
+  email: (reminder: string) => ["demo", "email", reminder] as const,
+}

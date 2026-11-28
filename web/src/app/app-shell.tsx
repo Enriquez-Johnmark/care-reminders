@@ -7,6 +7,7 @@ import { Logo } from "@/components/logo"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
+import { DemoBanner } from "@/features/demo/demo-banner"
 
 type NavItem = { to: string; label: string }
 
@@ -27,6 +28,7 @@ export function AppShell() {
     me.data?.role === "administrator" ? [reminders, replies, activity] : [reminders, replies]
   return (
     <div className="flex min-h-svh flex-col">
+      <DemoBanner />
       <header className="bg-shell text-shell-foreground">
         <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 pt-4 md:px-8">
           <Logo />
