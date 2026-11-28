@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into demo_clinics (tenant_id, administrator_session, coordinator_session, created_at)\n             values ($1, $2, $3, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "998613644357d1ec0b5a23ce3f0435128209533629a1477c47988471e2a76f8c"
+}

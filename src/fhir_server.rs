@@ -304,13 +304,17 @@ impl FhirServers {
     }
 
     /// The hourly fetch (H2): fetches for every clinic whose server hasn't
-    /// been fetched from in the last hour. A system-wide worker, so it reads
-    /// across clinics, and each fetch names its own clinic.
+    /// been fetched from in the last hour, but not a demo clinic a reset has
+    /// replaced (K6). A system-wide worker, so it reads across clinics, and
+    /// each fetch names its own clinic.
     pub async fn fetch_due(&self) -> Result<Vec<(ClinicId, Result<FetchOutcome, FetchError>)>, sqlx::Error> {
         let due_before = self.clock.now() - EVERY;
         let clinics = sqlx::query_scalar!(
-            "select tenant_id from fhir_servers
-             where last_fetched_at is null or last_fetched_at <= $1 order by tenant_id",
+            "select s.tenant_id from fhir_servers s
+             where (s.last_fetched_at is null or s.last_fetched_at <= $1)
+               and not exists (select 1 from demo_clinics d where d.tenant_id = s.tenant_id
+                               and d.created_at < (select max(created_at) from demo_clinics))
+             order by s.tenant_id",
             due_before
         )
         .fetch_all(&self.pool)

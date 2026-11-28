@@ -1,0 +1,329 @@
+//! The public demo (M8): with demo mode on, anyone with the link can try
+//! the app as its administrator or care coordinator, on made-up data.
+//!
+//! - A reset is a new demo clinic with the made-up patients, never a
+//!   deletion, so the append-only log stays as it is (K6). The one-click
+//!   logins enter the newest; the sweeps leave the older ones alone.
+//! - Each demo clinic's two people share one session each, made at the
+//!   reset through the engine's own login, since the engine allows only a
+//!   few login links per address an hour; "Enter" hands it to every
+//!   visitor. It opens made-up data that the button gives anyone.
+//! - `demo_clinics` is read before any clinic is known, like a login: the
+//!   one lookup here not scoped to a clinic.
+
+use std::sync::Arc;
+
+use sqlx::PgPool;
+use time::{Duration, OffsetDateTime};
+
+use crate::engine::accounts::{AccountError, Accounts, LoginError, LoginLink, Logins};
+use crate::engine::clock::Clock;
+use crate::engine::mail::Email;
+use crate::engine::outbox::NoExtraChecks;
+use crate::fhir::PatientRecord;
+use crate::fhir_server::{FhirServers, ServerAddress};
+use crate::follow_ups::FollowUps;
+use crate::records::{ClinicId, Records};
+use crate::review::{ReviewError, Reviews};
+use crate::rules::Rules;
+use crate::sending_hours::{HoursError, local_day};
+
+/// Who does a reset, in the activity log.
+pub const ACTOR: &str = "demo";
+
+/// The demo clinic's name, as in the rest of the demo.
+pub const CLINIC_NAME: &str = "Example Family Practice";
+
+/// The care coordinator's name.
+pub const COORDINATOR_NAME: &str = "Carla Reyes";
+
+/// The number the demo's reminders give, from the range kept for fiction.
+pub const PHONE: &str = "(555) 010-0100";
+
+/// Held while a reset runs, so two resets never pass the checks together.
+const RESET_LOCK: i64 = 0x6361_7265_5f64_656d;
+
+/// Demo mode's settings.
+#[derive(Debug, Clone)]
+pub struct Settings {
+    /// The demo's FHIR server on this computer, loaded with the made-up
+    /// patients at each reset; without one, or when it fails, the reset
+    /// saves the generator's records directly.
+    pub fhir_server: Option<ServerAddress>,
+    /// The least time between two visitors' resets, for everyone (K7).
+    pub cooldown: Duration,
+    /// The most live model drafts a day (K5).
+    pub daily_drafts: i32,
+    /// The demo clinic's time zone: its day, its sending hours and its
+    /// nightly reset.
+    pub time_zone: String,
+}
+
+impl Default for Settings {
+    /// No FHIR server, resets at most every 10 minutes, 200 live drafts a
+    /// day, on New York time.
+    fn default() -> Self {
+        Self {
+            fhir_server: None,
+            cooldown: Duration::minutes(10),
+            daily_drafts: 200,
+            time_zone: crate::settings::DEFAULT_TIME_ZONE.to_owned(),
+        }
+    }
+}
+
+/// The two people a visitor can enter as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub enum DemoPerson {
+    /// The clinic's owner: fetching, the activity log; can't approve.
+    Administrator,
+    /// Carla Reyes: reviews, edits and approves the reminders.
+    Coordinator,
+}
+
+/// Why a demo step failed.
+#[derive(Debug, thiserror::Error)]
+pub enum DemoError {
+    /// Creating the demo clinic failed.
+    #[error(transparent)]
+    Account(#[from] AccountError),
+    /// Adding the coordinator failed.
+    #[error(transparent)]
+    Review(#[from] ReviewError),
+    /// Logging a demo person in failed.
+    #[error(transparent)]
+    Login(#[from] LoginError),
+    /// The made-up data couldn't be read or dated.
+    #[error("the made-up data: {0}")]
+    Data(String),
+    /// The last reset was less than the cooldown ago (K7).
+    #[error(
+        "The demo was reset less than {} minutes ago. The next reset is possible in {}.",
+        .cooldown.whole_minutes(),
+        minutes(*.wait)
+    )]
+    TooSoon {
+        /// The cooldown.
+        cooldown: Duration,
+        /// How long until the next reset is possible.
+        wait: Duration,
+    },
+    /// The engine wouldn't log a demo person in.
+    #[error("the engine didn't log {0} in")]
+    NotLoggedIn(String),
+    /// The database failed.
+    #[error(transparent)]
+    Database(#[from] sqlx::Error),
+}
+
+impl From<HoursError> for DemoError {
+    fn from(err: HoursError) -> Self {
+        Self::Data(err.to_string())
+    }
+}
+
+/// The public demo's clinics.
+#[derive(Clone)]
+pub struct Demo {
+    pool: PgPool,
+    clock: Arc<dyn Clock>,
+    settings: Arc<Settings>,
+}
+
+impl Demo {
+    /// The demo in `pool`.
+    pub fn new(pool: PgPool, clock: Arc<dyn Clock>, settings: Settings) -> Self {
+        Self {
+            pool,
+            clock,
+            settings: Arc::new(settings),
+        }
+    }
+
+    /// The demo's settings.
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    /// Gives the demo a fresh clinic, which the one-click logins then enter,
+    /// unless the last reset was less than the cooldown ago (K7).
+    pub async fn reset(&self) -> Result<ClinicId, DemoError> {
+        let cooldown = self.settings.cooldown;
+        let made = self
+            .reset_when(|newest, now| match newest.map(|at| at + cooldown - now) {
+                Some(wait) if wait.is_positive() => Err(DemoError::TooSoon { cooldown, wait }),
+                _ => Ok(true),
+            })
+            .await?;
+        // Never `None`: the check above either says yes or refuses.
+        made.ok_or(DemoError::Database(sqlx::Error::RowNotFound))
+    }
+
+    /// The nightly reset (K8): a fresh clinic when there is none yet, or the
+    /// newest was made before the clinic's day began; `None` otherwise. A
+    /// visitor's recent reset doesn't hold it back.
+    pub async fn reset_if_due(&self) -> Result<Option<ClinicId>, DemoError> {
+        let zone = self.settings.time_zone.clone();
+        self.reset_when(move |newest, now| match newest {
+            None => Ok(true),
+            Some(at) => Ok(local_day(at, &zone)? < local_day(now, &zone)?),
+        })
+        .await
+    }
+
+    /// Makes a new demo clinic if `due`, given when the newest was made and
+    /// the time now, says so. One at a time: a second waits for the first,
+    /// then sees it.
+    async fn reset_when(
+        &self,
+        due: impl FnOnce(Option<OffsetDateTime>, OffsetDateTime) -> Result<bool, DemoError>,
+    ) -> Result<Option<ClinicId>, DemoError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query!("select pg_advisory_xact_lock($1)", RESET_LOCK)
+            .execute(&mut *tx)
+            .await?;
+        let newest = sqlx::query_scalar!("select max(created_at) from demo_clinics")
+            .fetch_one(&mut *tx)
+            .await?;
+        if !due(newest, self.clock.now())? {
+            return Ok(None);
+        }
+        let (clinic, administrator, coordinator) = self.new_clinic().await?;
+        sqlx::query!(
+            "insert into demo_clinics (tenant_id, administrator_session, coordinator_session, created_at)
+             values ($1, $2, $3, $4)",
+            clinic.as_uuid(),
+            administrator,
+            coordinator,
+            self.clock.now(),
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(Some(clinic))
+    }
+
+    /// The shared session of `person` in the newest demo clinic, if there is one.
+    pub async fn session(&self, person: DemoPerson) -> Result<Option<String>, DemoError> {
+        let newest = sqlx::query!(
+            "select administrator_session, coordinator_session from demo_clinics
+             order by created_at desc limit 1"
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(newest.map(|row| match person {
+            DemoPerson::Administrator => row.administrator_session,
+            DemoPerson::Coordinator => row.coordinator_session,
+        }))
+    }
+
+    /// Whether `secret` is a demo person's shared session, which logging
+    /// out must leave to the other visitors.
+    pub async fn is_shared_session(&self, secret: &str) -> Result<bool, DemoError> {
+        Ok(sqlx::query_scalar!(
+            r#"select exists (select 1 from demo_clinics
+                              where administrator_session = $1 or coordinator_session = $1) as "shared!""#,
+            secret,
+        )
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    /// A demo clinic with its two people, its rules, phone and time zone,
+    /// and the made-up patients made for its day, their follow-ups chosen;
+    /// returns the clinic and the administrator's and coordinator's
+    /// sessions. The drafting sweep then drafts the first reminders.
+    async fn new_clinic(&self) -> Result<(ClinicId, String, String), DemoError> {
+        // An address logs in to one account only, so each clinic has its
+        // own, on a domain reserved for tests.
+        let suffix = uuid::Uuid::now_v7().simple().to_string();
+        let suffix = &suffix[suffix.len() - 8..];
+        let administrator = format!("admin.{suffix}@demo.example.test");
+        let coordinator = format!("carla.{suffix}@demo.example.test");
+        let clinic = Accounts::new(self.pool.clone(), self.clock.clone())
+            .create(CLINIC_NAME, &administrator)
+            .await?;
+        Rules::new(self.pool.clone(), self.clock.clone())
+            .install_defaults(clinic, ACTOR)
+            .await?;
+        crate::settings::set_phone(&self.pool, clinic, PHONE).await?;
+        crate::settings::set_time_zone(&self.pool, clinic, &self.settings.time_zone)
+            .await
+            .map_err(|err| DemoError::Data(err.to_string()))?;
+        Reviews::new(self.pool.clone(), self.clock.clone())
+            .add_coordinator(clinic, &coordinator, COORDINATOR_NAME, ACTOR)
+            .await?;
+        let today = local_day(self.clock.now(), &self.settings.time_zone)?;
+        if !self.fetch_from_server(clinic, today).await? {
+            let records = Records::new(self.pool.clone(), self.clock.clone());
+            for file in crate::demo_data::generate(today) {
+                let record = PatientRecord::read(&file.json).map_err(|err| DemoError::Data(err.to_string()))?;
+                records.save(clinic, &record).await?;
+            }
+            FollowUps::new(self.pool.clone(), self.clock.clone())
+                .refresh(clinic, ACTOR)
+                .await?;
+        }
+        Ok((
+            clinic,
+            self.log_in(&administrator).await?,
+            self.log_in(&coordinator).await?,
+        ))
+    }
+
+    /// With a demo FHIR server, loads the made-up patients made for `today`
+    /// into it, sets it as `clinic`'s and fetches from it, as the
+    /// administrator's button does; `false` without a server or when any of
+    /// it fails, which the clinic's log and the server's log say.
+    async fn fetch_from_server(&self, clinic: ClinicId, today: time::Date) -> Result<bool, DemoError> {
+        let Some(server) = &self.settings.fhir_server else {
+            return Ok(false);
+        };
+        if let Err(err) = crate::fhir_server::load_made_up(server, today).await {
+            tracing::warn!(%err, "the demo's FHIR server didn't take the made-up patients; using the generator");
+            return Ok(false);
+        }
+        let servers = FhirServers::new(self.pool.clone(), self.clock.clone());
+        servers.set(clinic, server, ACTOR).await?;
+        match servers.fetch(clinic, ACTOR).await {
+            Ok(_) => Ok(true),
+            Err(crate::fhir_server::FetchError::Database(err)) => Err(err.into()),
+            Err(err) => {
+                tracing::warn!(%err, "the demo's FHIR server didn't answer; using the generator");
+                Ok(false)
+            }
+        }
+    }
+
+    /// A session for `email`, through the engine's emailed-link login. The
+    /// email, caught by Mailpit, carries no link: the demo uses it at once.
+    async fn log_in(&self, email: &str) -> Result<String, DemoError> {
+        let logins = Logins::new(self.pool.clone(), self.clock.clone());
+        let mut token = None;
+        let compose = |link: &LoginLink<'_>| {
+            token = Some(link.token.to_owned());
+            Email {
+                to_address: link.to_address.to_owned(),
+                from_name: link.account_name.to_owned(),
+                reply_to: None,
+                subject: "Logged in to the demo".to_owned(),
+                body_text: "The demo logged you in with its own button. This email is only a record of it.\n"
+                    .to_owned(),
+            }
+        };
+        logins.send_link(email, compose, &NoExtraChecks).await?;
+        let not_logged_in = || DemoError::NotLoggedIn(email.to_owned());
+        let token = token.ok_or_else(not_logged_in)?;
+        logins.log_in(&token).await?.ok_or_else(not_logged_in)
+    }
+}
+
+/// "7 minutes", rounded up, so the wait is never said to be shorter than it is.
+fn minutes(wait: Duration) -> String {
+    match (wait.whole_seconds() + 59) / 60 {
+        1 => "1 minute".to_owned(),
+        n => format!("{n} minutes"),
+    }
+}

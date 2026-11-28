@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select administrator_session, coordinator_session from demo_clinics\n             order by created_at desc limit 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "administrator_session",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "demo_clinics",
+            "name": "administrator_session"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "coordinator_session",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "demo_clinics",
+            "name": "coordinator_session"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "bee2e732030e7f243081570dc9a8b65534eb8454bcc6582c9cddd3f5b6198b46"
+}

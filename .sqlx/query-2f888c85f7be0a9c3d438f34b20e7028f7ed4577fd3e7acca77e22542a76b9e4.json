@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select s.tenant_id from fhir_servers s\n             where (s.last_fetched_at is null or s.last_fetched_at <= $1)\n               and not exists (select 1 from demo_clinics d where d.tenant_id = s.tenant_id\n                               and d.created_at < (select max(created_at) from demo_clinics))\n             order by s.tenant_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "tenant_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "fhir_servers",
+            "name": "tenant_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2f888c85f7be0a9c3d438f34b20e7028f7ed4577fd3e7acca77e22542a76b9e4"
+}

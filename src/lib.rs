@@ -5,6 +5,7 @@
 
 pub mod activity;
 pub mod checks;
+pub mod demo;
 pub mod demo_data;
 pub mod drafting;
 pub mod eval;

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select f.tenant_id, f.id, f.kind, f.selected_at, coalesce(s.tone, 'warm') as \"tone!\",\n                      coalesce(s.time_zone, 'America/New_York') as \"time_zone!\",\n                      last.number as \"last_number?\", last.finished_at as \"last_finished?\"\n               from follow_ups f\n               left join clinic_settings s on s.tenant_id = f.tenant_id\n               left join lateral (\n                   select number, finished_at from reminders r\n                   where r.tenant_id = f.tenant_id and r.follow_up_id = f.id\n                   order by number desc limit 1\n               ) last on true\n               where f.stopped_at is null and coalesce(last.number, 0) < 3\n               order by f.selected_at, f.id",
+  "query": "select f.tenant_id, f.id, f.kind, f.selected_at, coalesce(s.tone, 'warm') as \"tone!\",\n                      coalesce(s.time_zone, 'America/New_York') as \"time_zone!\",\n                      last.number as \"last_number?\", last.finished_at as \"last_finished?\"\n               from follow_ups f\n               left join clinic_settings s on s.tenant_id = f.tenant_id\n               left join lateral (\n                   select number, finished_at from reminders r\n                   where r.tenant_id = f.tenant_id and r.follow_up_id = f.id\n                   order by number desc limit 1\n               ) last on true\n               where f.stopped_at is null and coalesce(last.number, 0) < 3\n                 and not exists (select 1 from demo_clinics d where d.tenant_id = f.tenant_id\n                                 and d.created_at < (select max(created_at) from demo_clinics))\n               order by f.selected_at, f.id",
   "describe": {
     "columns": [
       {
@@ -96,5 +96,5 @@
       true
     ]
   },
-  "hash": "99483bb36b6e366bc0c8d4070c52ee6665b3baf26d178b6943e83a072eeab2af"
+  "hash": "5f98280bc5ab6af985816de95b69a9d37bd47b7d6cfba952a4d424629bdc2bfe"
 }

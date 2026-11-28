@@ -183,7 +183,8 @@ impl<M: LanguageModel> Drafter<M> {
 
     /// Drafts every reminder that is due (E6): a follow-up's first on the day
     /// it is chosen, its second and third on days 7 and 21, each only once
-    /// the one before is finished, and none once the follow-up has stopped.
+    /// the one before is finished, and none once the follow-up has stopped
+    /// or its demo clinic was replaced by a reset (K6).
     /// A system-wide worker: it reads across clinics, and every write names
     /// the row's clinic. Returns how many it drafted.
     pub async fn draft_due(&self) -> Result<usize, sqlx::Error> {
@@ -200,6 +201,8 @@ impl<M: LanguageModel> Drafter<M> {
                    order by number desc limit 1
                ) last on true
                where f.stopped_at is null and coalesce(last.number, 0) < 3
+                 and not exists (select 1 from demo_clinics d where d.tenant_id = f.tenant_id
+                                 and d.created_at < (select max(created_at) from demo_clinics))
                order by f.selected_at, f.id"#
         )
         .fetch_all(&self.pool)
