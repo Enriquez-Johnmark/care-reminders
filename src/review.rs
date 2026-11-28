@@ -129,6 +129,7 @@ pub struct Reviews {
     pool: PgPool,
     clock: Arc<dyn Clock>,
     sending: Option<Sending>,
+    limit: Option<Arc<crate::demo::DailyLimit>>,
 }
 
 impl Reviews {
@@ -138,7 +139,15 @@ impl Reviews {
             pool,
             clock,
             sending: None,
+            limit: None,
         }
+    }
+
+    /// New drafts within the demo's daily limit on live drafts (K5).
+    #[must_use]
+    pub fn with_daily_limit(mut self, limit: crate::demo::DailyLimit) -> Self {
+        self.limit = Some(Arc::new(limit));
+        self
     }
 
     /// Sends approved reminders with `sending`'s signed links.
@@ -487,6 +496,7 @@ impl Reviews {
             &self.pool,
             self.clock.as_ref(),
             Some(model),
+            self.limit.as_deref(),
             who.tenant,
             kind,
             number as u8,

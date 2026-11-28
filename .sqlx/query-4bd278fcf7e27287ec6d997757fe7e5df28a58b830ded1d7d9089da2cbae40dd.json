@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into demo_live_drafts (day, drafts) values ($1, 1)\n             on conflict (day) do update set drafts = demo_live_drafts.drafts + 1\n             where demo_live_drafts.drafts < $2\n             returning drafts",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "drafts",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "demo_live_drafts",
+            "name": "drafts"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Date",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4bd278fcf7e27287ec6d997757fe7e5df28a58b830ded1d7d9089da2cbae40dd"
+}

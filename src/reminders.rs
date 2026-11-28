@@ -9,6 +9,7 @@ use sqlx::PgPool;
 use time::Duration;
 
 use crate::checks::{Check, Checked, Problem, check};
+use crate::demo::DailyLimit;
 use crate::drafting::{Tone, parse_answer, request, template};
 use crate::engine::audit::{self, AuditEvent};
 use crate::engine::clock::Clock;
@@ -103,6 +104,7 @@ pub struct Drafter<M> {
     pool: PgPool,
     clock: Arc<dyn Clock>,
     model: Option<M>,
+    limit: Option<DailyLimit>,
 }
 
 /// A draft to store.
@@ -178,7 +180,20 @@ pub(crate) async fn add_draft(
 impl<M: LanguageModel> Drafter<M> {
     /// Drafts with `model`, or the template when `None`.
     pub fn new(pool: PgPool, clock: Arc<dyn Clock>, model: Option<M>) -> Self {
-        Self { pool, clock, model }
+        Self {
+            pool,
+            clock,
+            model,
+            limit: None,
+        }
+    }
+
+    /// Live model drafts within the demo's daily limit (K5); past it, a
+    /// draft is Claude's recorded answer where one exists, else the template.
+    #[must_use]
+    pub fn with_daily_limit(mut self, limit: DailyLimit) -> Self {
+        self.limit = Some(limit);
+        self
     }
 
     /// Drafts every reminder that is due (E6): a follow-up's first on the day
@@ -267,6 +282,7 @@ impl<M: LanguageModel> Drafter<M> {
             &self.pool,
             self.clock.as_ref(),
             self.model.as_ref(),
+            self.limit.as_ref(),
             clinic,
             kind,
             number,
@@ -319,11 +335,14 @@ impl<M: LanguageModel> Drafter<M> {
 
 /// Reminder `number`'s draft of a follow-up of `kind`: worded by `model`,
 /// or the clinic's template when there is none or it doesn't answer; then
-/// checked. Every model call is in the cost log.
+/// checked. Every model call is in the cost log. Past the demo's daily
+/// `limit`, if one is given, the model isn't asked (K5).
+#[expect(clippy::too_many_arguments, reason = "each is one fact the draft is made from")]
 pub(crate) async fn write_draft<M: LanguageModel>(
     pool: &PgPool,
     clock: &dyn Clock,
     model: Option<&M>,
+    limit: Option<&DailyLimit>,
     clinic: ClinicId,
     kind: Kind,
     number: u8,
@@ -339,6 +358,11 @@ pub(crate) async fn write_draft<M: LanguageModel>(
             checked,
         });
     };
+    if let Some(limit) = limit
+        && !limit.take(pool, clock.now()).await?
+    {
+        return Ok(past_limit(limit, kind, number, tone).await);
+    }
     let reply = model.complete(&request(kind, number, tone)).await;
     let parsed = reply
         .as_ref()
@@ -412,4 +436,28 @@ pub(crate) async fn write_draft<M: LanguageModel>(
             },
         },
     })
+}
+
+/// What the review page says of a draft made past the demo's daily limit.
+const PAST_LIMIT: &str = "Today's demo limit for live AI drafts is reached";
+
+/// Reminder `number`'s draft past the demo's daily limit (K5): Claude's
+/// recorded answer to the same request where one exists, else the clinic's
+/// template, saying which. Nothing was paid for, so nothing goes in the
+/// cost log.
+async fn past_limit(limit: &DailyLimit, kind: Kind, number: u8, tone: Tone) -> NewDraft {
+    let recorded = limit.recorded().complete(&request(kind, number, tone)).await.ok();
+    let parsed = recorded.and_then(|reply| parse_answer(&reply.text).ok().map(|text| (reply.model, text)));
+    let (source, model, text, said) = match parsed {
+        Some((model, text)) => ("model", Some(model), text, "Claude's recorded draft, not a live one"),
+        None => ("template", None, template(number), "the clinic's template"),
+    };
+    let mut checked = check(&text);
+    checked.warnings.insert(0, format!("{PAST_LIMIT}, so this is {said}."));
+    NewDraft {
+        source,
+        model,
+        text,
+        checked,
+    }
 }

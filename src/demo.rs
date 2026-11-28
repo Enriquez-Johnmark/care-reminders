@@ -190,6 +190,52 @@ fn is_reserved(address: &str) -> bool {
     .any(|reserved| domain == *reserved || domain.ends_with(&format!(".{reserved}")))
 }
 
+/// The demo's daily limit on live model drafts (K5), and the recordings a
+/// draft comes from past it.
+pub struct DailyLimit {
+    drafts: i32,
+    time_zone: String,
+    recorded: crate::model::Recorded,
+}
+
+impl DailyLimit {
+    /// At most `drafts` live drafts a day, the days being `time_zone`'s;
+    /// past that, `recorded`'s answers.
+    pub fn new(drafts: i32, time_zone: &str, recorded: crate::model::Recorded) -> Self {
+        Self {
+            drafts,
+            time_zone: time_zone.to_owned(),
+            recorded,
+        }
+    }
+
+    /// The recordings a draft comes from past the limit.
+    pub fn recorded(&self) -> &crate::model::Recorded {
+        &self.recorded
+    }
+
+    /// Counts one live draft on the Clock's day, if the day's limit allows
+    /// it. Taken before the call, in one statement, so parallel drafts can't
+    /// pass the limit together; a call that fails still counts.
+    pub async fn take(&self, pool: &PgPool, now: OffsetDateTime) -> Result<bool, sqlx::Error> {
+        if self.drafts <= 0 {
+            return Ok(false);
+        }
+        let day = local_day(now, &self.time_zone).map_err(|err| sqlx::Error::Protocol(err.to_string()))?;
+        let taken = sqlx::query_scalar!(
+            "insert into demo_live_drafts (day, drafts) values ($1, 1)
+             on conflict (day) do update set drafts = demo_live_drafts.drafts + 1
+             where demo_live_drafts.drafts < $2
+             returning drafts",
+            day,
+            self.drafts,
+        )
+        .fetch_optional(pool)
+        .await?;
+        Ok(taken.is_some())
+    }
+}
+
 /// The two people a visitor can enter as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
