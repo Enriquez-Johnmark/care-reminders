@@ -21,6 +21,6 @@ body: string,
  */
 sent_at: string, 
 /**
- * The path of the opt-out link in it, on this server.
+ * The opt-out link in it, as the patient got it.
  */
-opt_out_path: string | null, };
+opt_out_url: string | null, };

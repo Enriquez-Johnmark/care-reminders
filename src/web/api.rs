@@ -255,7 +255,7 @@ async fn use_link(
             "This login link has expired or was already used. Ask for a new one.".into(),
         ));
     };
-    let cookie = session_cookie_header(&state, &session);
+    let cookie = session_cookie_header(&state, &session, crate::engine::accounts::SESSION_LIFETIME);
     Ok(([(header::SET_COOKIE, cookie)], Json(serde_json::json!({}))).into_response())
 }
 

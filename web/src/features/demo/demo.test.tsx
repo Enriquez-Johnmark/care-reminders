@@ -77,7 +77,7 @@ describe("PatientEmail", () => {
     subject: "A message from Example Family Practice",
     body: "Hello Ana. To stop these messages, go here: http://127.0.0.1:3000/o/abc",
     sent_at: "2026-11-10T15:00:00Z",
-    opt_out_path: "/o/abc",
+    opt_out_url: "http://127.0.0.1:3000/o/abc",
   }
 
   it("shows the sent email, its opt-out link and a reply as the patient", async () => {
@@ -86,7 +86,7 @@ describe("PatientEmail", () => {
     expect(await screen.findByText(/Hello Ana/)).toBeVisible()
     expect(
       screen.getByRole("link", { name: "Open the opt-out link, as the patient" })
-    ).toHaveAttribute("href", "/o/abc")
+    ).toHaveAttribute("href", "http://127.0.0.1:3000/o/abc")
     expect(screen.getByLabelText("Reply as the patient")).toBeVisible()
   })
 

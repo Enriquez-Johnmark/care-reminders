@@ -211,12 +211,12 @@ async fn same_origin_posts(State(state): State<AppState>, request: Request, next
     }
 }
 
-/// The `Set-Cookie` value that starts the session `secret`.
-fn session_cookie_header(state: &AppState, secret: &str) -> String {
+/// The `Set-Cookie` value that keeps the session `secret` for `lasts`.
+fn session_cookie_header(state: &AppState, secret: &str, lasts: time::Duration) -> String {
     let secure = if state.secure_cookies { "; Secure" } else { "" };
     format!(
         "{SESSION_COOKIE}={secret}; Path=/; Max-Age={}; HttpOnly; SameSite=Lax{secure}",
-        crate::engine::accounts::SESSION_LIFETIME.whole_seconds()
+        lasts.whole_seconds().max(0)
     )
 }
 

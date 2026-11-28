@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use super::api::{ApiError, ApiJson, ApiMember, IdPath};
 use super::{AppState, SESSION_COOKIE, session_cookie_header};
 use crate::demo::{COORDINATOR_NAME, Demo, DemoError, DemoPerson};
+use crate::engine::accounts::SESSION_LIFETIME;
 use crate::reminders::ReminderId;
 use crate::sending::{Received, SentEmail, reply_to_sent, sent_email};
 
@@ -96,7 +97,10 @@ async fn enter(State(state): State<AppState>, ApiJson(request): ApiJson<EnterReq
             "The demo is being set up. Try again in a minute.".into(),
         ));
     };
-    let cookie = session_cookie_header(&state, &secret);
+    // The cookie ends when the shared session does, which the reset began.
+    let started = state.logins.started_at(&secret).await.map_err(ApiError::internal)?;
+    let left = started.map(|at| at + SESSION_LIFETIME - state.clock.now());
+    let cookie = session_cookie_header(&state, &secret, left.unwrap_or(SESSION_LIFETIME));
     Ok(([(header::SET_COOKIE, cookie)], Json(serde_json::json!({}))).into_response())
 }
 
@@ -129,8 +133,8 @@ pub struct PatientEmail {
     pub body: String,
     /// When it went.
     pub sent_at: String,
-    /// The path of the opt-out link in it, on this server.
-    pub opt_out_path: Option<String>,
+    /// The opt-out link in it, as the patient got it.
+    pub opt_out_url: Option<String>,
 }
 
 /// The sent email of `id` in the visitor's clinic: "not found" for
@@ -159,28 +163,28 @@ async fn sent(state: &AppState, member: &ApiMember, id: uuid::Uuid) -> Result<Se
 }
 
 /// K3: the email that otherwise only the patient's inbox (here, Mailpit)
-/// shows, with its opt-out link on this server.
+/// shows, with its opt-out link.
 async fn patient_email(
     State(state): State<AppState>,
     member: ApiMember,
     IdPath(id): IdPath,
 ) -> Result<Json<PatientEmail>, ApiError> {
     let email = sent(&state, &member, id).await?;
-    // The link as the email gives it, from its path on.
-    let opt_out_path = email.body.split_whitespace().find_map(|word| {
-        let at = word.find("/o/")?;
-        Some(
-            word[at..]
-                .trim_end_matches(['.', ',', ';', ':', '!', '?', ')', '>'])
-                .to_owned(),
-        )
-    });
+    // The link as the email gives it, without a sentence's punctuation.
+    let opt_out_url = email
+        .body
+        .split_whitespace()
+        .find(|word| word.starts_with(&format!("{}/o/", state.base_url)))
+        .map(|word| {
+            word.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', '>'])
+                .to_owned()
+        });
     Ok(Json(PatientEmail {
         to: email.to,
         subject: email.subject,
         body: email.body,
         sent_at: super::api::time_text(email.sent_at),
-        opt_out_path,
+        opt_out_url,
     }))
 }
 

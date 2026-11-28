@@ -118,3 +118,20 @@ async fn k7_the_reset_button_refuses_within_the_cooldown_saying_when(pool: PgPoo
     // The visitor's cookie is cleared, so they enter the new clinic.
     assert_eq!(reset.cookie.as_deref(), Some("care_session="));
 }
+
+#[sqlx::test(migrator = "care_reminders::MIGRATOR")]
+async fn k2_the_cookie_lasts_no_longer_than_the_shared_session(pool: PgPool) {
+    use tower::ServiceExt;
+    let clock = clock();
+    let (app, _) = demo_app(&pool, clock.clone()).await;
+    clock.advance(time::Duration::days(3));
+    let request = axum::http::Request::post("/api/demo/enter")
+        .header("origin", BASE_URL)
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(r#"{"person":"coordinator"}"#))
+        .unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    let cookie = response.headers()["set-cookie"].to_str().unwrap();
+    // The session was made at the reset, three days ago, for 30 days.
+    assert!(cookie.contains(&format!("Max-Age={}", 27 * 24 * 60 * 60)), "{cookie}");
+}

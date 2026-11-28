@@ -43,9 +43,9 @@ export function PatientEmail({ reminder, sent }: { reminder: string; sent: boole
               {email.data.body}
             </p>
           </div>
-          {email.data.opt_out_path ? (
+          {email.data.opt_out_url ? (
             <a
-              href={email.data.opt_out_path}
+              href={email.data.opt_out_url}
               className="inline-flex w-fit items-center gap-1.5 text-sm font-medium underline underline-offset-4 hover:text-primary"
             >
               <ExternalLinkIcon aria-hidden className="size-4" />

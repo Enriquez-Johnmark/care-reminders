@@ -59,12 +59,12 @@ async fn k3_a_sent_reminders_email_and_its_opt_out_page_can_be_opened_in_demo_mo
     let body = got.body["body"].as_str().unwrap();
     assert!(got.body["to"].as_str().unwrap().ends_with("@example.test"));
     assert_eq!(got.body["subject"], "A message from Example Family Practice");
-    let opt_out = got.body["opt_out_path"].as_str().unwrap();
+    let opt_out = got.body["opt_out_url"].as_str().unwrap();
     assert!(
-        opt_out.starts_with("/o/") && body.contains(opt_out),
+        opt_out.starts_with(&format!("{BASE_URL}/o/")) && body.contains(opt_out),
         "{opt_out} in {body}"
     );
-    let (status, page) = fetch(&app, "GET", opt_out).await;
+    let (status, page) = fetch(&app, "GET", opt_out.trim_start_matches(BASE_URL)).await;
     assert_eq!(status, 200);
     assert!(page.contains(BANNER) && page.contains("Back to the demo"), "{page}");
     assert!(page.contains("Stop these reminders"));
