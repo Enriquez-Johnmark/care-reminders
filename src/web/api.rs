@@ -452,6 +452,8 @@ pub struct ReminderView {
     pub finished: Option<String>,
     /// Its email, once approved.
     pub delivery: Option<DeliveryView>,
+    /// The clinic's time zone, in which its sending hours are kept.
+    pub time_zone: String,
 }
 
 /// Where a reminder's email stands.
@@ -462,6 +464,9 @@ pub struct DeliveryView {
     pub status: &'static str,
     /// Why it waits or wasn't sent.
     pub detail: Option<String>,
+    /// When a sending rule holds it until, such as the next sending hours
+    /// (K9).
+    pub goes_at: Option<String>,
     /// When it went.
     pub sent_at: Option<String>,
 }
@@ -516,6 +521,7 @@ async fn reminder(
         .map(|delivery| DeliveryView {
             status: delivery.status,
             detail: delivery.detail,
+            goes_at: delivery.goes_at.map(time_text),
             sent_at: delivery.sent_at.map(time_text),
         });
     Ok(Json(ReminderView {
@@ -559,6 +565,7 @@ async fn reminder(
         contact_another_way: row.no_email,
         finished: row.outcome,
         delivery,
+        time_zone: settings.time_zone,
     }))
 }
 
@@ -588,6 +595,8 @@ async fn approve(
             &request.content_hash,
         )
         .await?;
+    // It goes now, or the sending rules say at once when it will (K9).
+    state.wake_sender.notify_one();
     Ok(StatusCode::NO_CONTENT)
 }
 

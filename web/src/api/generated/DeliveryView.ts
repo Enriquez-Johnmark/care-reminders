@@ -13,6 +13,11 @@ status: string,
  */
 detail: string | null, 
 /**
+ * When a sending rule holds it until, such as the next sending hours
+ * (K9).
+ */
+goes_at: string | null, 
+/**
  * When it went.
  */
 sent_at: string | null, };

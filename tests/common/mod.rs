@@ -5,6 +5,7 @@
 #![allow(dead_code, reason = "each test file uses part of this")]
 
 pub mod outbox;
+pub mod sends;
 
 use std::sync::Arc;
 

@@ -78,4 +78,8 @@ finished: string | null,
 /**
  * Its email, once approved.
  */
-delivery: DeliveryView | null, };
+delivery: DeliveryView | null, 
+/**
+ * The clinic's time zone, in which its sending hours are kept.
+ */
+time_zone: string, };

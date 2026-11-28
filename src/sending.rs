@@ -604,6 +604,9 @@ pub struct Delivery {
     pub status: &'static str,
     /// Why it waits or wasn't sent.
     pub detail: Option<String>,
+    /// When a sending rule holds it until, such as the next sending hours
+    /// (K9).
+    pub goes_at: Option<OffsetDateTime>,
     /// When it went.
     pub sent_at: Option<OffsetDateTime>,
 }
@@ -615,7 +618,7 @@ pub async fn delivery(
     reminder: crate::reminders::ReminderId,
 ) -> Result<Option<Delivery>, sqlx::Error> {
     let row = sqlx::query!(
-        "select o.status, o.last_error, o.sent_at,
+        "select o.status, o.last_error, o.sent_at, o.retry_at,
                 (select e.details ->> 'reason' from audit_events e
                  where e.tenant_id = m.tenant_id and e.action = 'reminder.refused'
                    and e.details ->> 'message' = m.message_id::text
@@ -635,6 +638,8 @@ pub async fn delivery(
             "cancelled" | "blocked" | "unconfirmed" | "expired" => "not_sent",
             _ => "queued",
         };
+        // Held by a sending rule ("waiting: …"), not retried after a failure.
+        let held = status == "queued" && row.last_error.as_deref().is_some_and(|e| e.starts_with("waiting: "));
         let detail = row
             .refused
             .or(row.last_error)
@@ -642,6 +647,7 @@ pub async fn delivery(
         Delivery {
             status,
             detail: if status == "sent" { None } else { detail },
+            goes_at: row.retry_at.filter(|_| held),
             sent_at: row.sent_at,
         }
     }))
