@@ -14,9 +14,9 @@ const reminders: NavItem = { to: "/", label: "Reminders" }
 const replies: NavItem = { to: "/replies", label: "Replies" }
 const activity: NavItem = { to: "/activity", label: "Activity" }
 
-/** The logged-in frame: a letterhead across the top, as on the clinic's own
- *  paper (the product, then the clinic and who is logged in), with the
- *  places beneath it, and the page below. */
+/** The logged-in frame: the brick shell across the top (the product, then
+ *  the clinic and who is logged in), with the places as tabs that open onto
+ *  the white page below. */
 export function AppShell() {
   const me = useMe()
   // Only an ended session means logging in again; anything else (a deploy, a
@@ -27,16 +27,16 @@ export function AppShell() {
     me.data?.role === "administrator" ? [reminders, replies, activity] : [reminders, replies]
   return (
     <div className="flex min-h-svh flex-col">
-      <header className="border-b bg-card">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 pt-3 md:px-8">
+      <header className="bg-shell text-shell-foreground">
+        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 pt-4 md:px-8">
           <Logo />
           <Account
             clinicName={me.data?.clinic_name}
             who={me.data ? (me.data.name ?? me.data.email) : undefined}
           />
         </div>
-        <nav aria-label="Places" className="mx-auto w-full max-w-6xl px-4 md:px-8">
-          <ul className="-mb-px flex gap-6 overflow-x-auto">
+        <nav aria-label="Places" className="mx-auto mt-3 w-full max-w-6xl px-2 md:px-6">
+          <ul className="flex gap-1 overflow-x-auto">
             {items.map((item) => (
               <NavItemLink key={item.to} item={item} />
             ))}
@@ -63,10 +63,10 @@ function NavItemLink({ item }: { item: NavItem }) {
         to={item.to}
         aria-current={isActive ? "page" : undefined}
         className={cn(
-          "block border-b-2 py-3 text-sm whitespace-nowrap transition-colors",
+          "block rounded-t-lg px-3 py-2.5 text-sm font-medium whitespace-nowrap transition-colors duration-150 outline-none focus-visible:ring-3 focus-visible:ring-due focus-visible:ring-inset",
           isActive
-            ? "border-primary font-medium text-foreground"
-            : "border-transparent text-muted-foreground hover:text-foreground"
+            ? "bg-background text-foreground"
+            : "text-shell-muted hover:bg-shell-foreground/10 hover:text-shell-foreground"
         )}
       >
         {item.label}
@@ -82,17 +82,18 @@ function Account({ clinicName, who }: { clinicName?: string; who?: string }) {
   })
   return (
     <div className="flex items-center gap-4">
-      <div className="flex flex-col text-sm leading-tight sm:items-end">
+      <div className="flex flex-col gap-0.5 text-sm leading-tight sm:items-end">
         {clinicName ? (
-          <span className="font-medium">{clinicName}</span>
+          <span className="font-semibold">{clinicName}</span>
         ) : (
-          <Skeleton className="h-4 w-32" />
+          <Skeleton className="h-4 w-32 bg-shell-foreground/15" />
         )}
-        {who ? <span className="text-xs text-muted-foreground">{who}</span> : null}
+        {who ? <span className="text-xs text-shell-muted">{who}</span> : null}
       </div>
       <Button
         variant="outline"
         size="sm"
+        className="border-shell-foreground/30 bg-transparent text-shell-foreground hover:bg-shell-foreground/10 hover:text-shell-foreground focus-visible:border-due focus-visible:ring-due/60"
         onClick={() => logOut.mutate()}
         disabled={logOut.isPending}
       >
