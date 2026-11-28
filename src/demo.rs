@@ -357,17 +357,29 @@ impl Demo {
         let locked = sqlx::query_scalar!(r#"select pg_try_advisory_xact_lock($1) as "locked!""#, RESET_LOCK)
             .fetch_one(&mut *tx)
             .await?;
+        // Each way out ends the transaction at once, not when its connection
+        // is next used, so the lock is free for the next reset as soon as
+        // this one answers.
         if !locked {
+            tx.rollback().await?;
             return Err(DemoError::Busy);
         }
         let newest =
             sqlx::query_scalar!("select max(created_at) from demo_clinics where coordinator_session is not null")
                 .fetch_one(&mut *tx)
                 .await?;
-        if !due(newest, self.clock.now())? {
-            return Ok(None);
-        }
-        let (clinic, administrator, coordinator) = self.new_clinic().await?;
+        let made = match due(newest, self.clock.now()) {
+            Ok(true) => self.new_clinic().await.map(Some),
+            Ok(false) => Ok(None),
+            Err(err) => Err(err),
+        };
+        let (clinic, administrator, coordinator) = match made {
+            Ok(Some(made)) => made,
+            other => {
+                tx.rollback().await?;
+                return other.map(|_| None);
+            }
+        };
         sqlx::query!(
             "update demo_clinics set administrator_session = $2, coordinator_session = $3 where tenant_id = $1",
             clinic.as_uuid(),
