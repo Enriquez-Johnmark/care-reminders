@@ -9,6 +9,7 @@
 //!   cross-site posts.
 
 mod api;
+mod demo;
 mod hooks;
 mod opt_out;
 mod spa;
@@ -26,6 +27,7 @@ use sqlx::PgPool;
 use tokio::sync::Notify;
 use tower_http::trace::TraceLayer;
 
+use crate::demo::Demo;
 use crate::engine::accounts::Logins;
 use crate::engine::clock::Clock;
 use crate::model::AnyModel;
@@ -56,8 +58,12 @@ pub struct AppState {
     secure_cookies: bool,
     /// Wakes the outbox sender so a login email goes out at once.
     wake_sender: Arc<Notify>,
+    /// Wakes the worker, so a reset demo's reminders are drafted at once.
+    wake_worker: Arc<Notify>,
     /// The built React app (`WEB_DIR`), when served by this server.
     web_dir: Option<Arc<std::path::PathBuf>>,
+    /// The public demo, in demo mode only (M8).
+    demo: Option<Demo>,
 }
 
 impl AppState {
@@ -76,7 +82,9 @@ impl AppState {
             model: None,
             secure_cookies: base_url.starts_with("https://"),
             wake_sender: Arc::new(Notify::new()),
+            wake_worker: Arc::new(Notify::new()),
             web_dir: None,
+            demo: None,
             pool,
             clock,
             base_url,
@@ -112,12 +120,38 @@ impl AppState {
     pub fn sender_wake_up(&self) -> Arc<Notify> {
         self.wake_sender.clone()
     }
+
+    /// Notified whenever new reminders wait to be drafted now.
+    pub fn worker_wake_up(&self) -> Arc<Notify> {
+        self.wake_worker.clone()
+    }
+
+    /// Demo mode (M8): the demo's addresses under `/api/demo/`, which
+    /// otherwise don't exist (K1).
+    #[must_use]
+    pub fn with_demo(mut self, demo: Demo) -> Self {
+        self.demo = Some(demo);
+        self
+    }
+
+    /// New drafts within the demo's daily limit on live drafts (K5).
+    #[must_use]
+    pub fn with_daily_limit(mut self, limit: crate::demo::DailyLimit) -> Self {
+        self.reviews = self.reviews.with_daily_limit(limit);
+        self
+    }
 }
 
 /// The web app.
 pub fn router(state: AppState) -> Router {
+    let demo = if state.demo.is_some() {
+        demo::routes()
+    } else {
+        Router::new()
+    };
     Router::new()
         .merge(api::routes())
+        .merge(demo)
         .merge(opt_out::routes())
         .merge(hooks::routes())
         .route("/health", get(health))
@@ -175,6 +209,15 @@ async fn same_origin_posts(State(state): State<AppState>, request: Request, next
     } else {
         (StatusCode::FORBIDDEN, "Forbidden").into_response()
     }
+}
+
+/// The `Set-Cookie` value that starts the session `secret`.
+fn session_cookie_header(state: &AppState, secret: &str) -> String {
+    let secure = if state.secure_cookies { "; Secure" } else { "" };
+    format!(
+        "{SESSION_COOKIE}={secret}; Path=/; Max-Age={}; HttpOnly; SameSite=Lax{secure}",
+        crate::engine::accounts::SESSION_LIFETIME.whole_seconds()
+    )
 }
 
 /// The session secret from the request's cookies.
