@@ -31,9 +31,9 @@ export function LoginPage() {
 
   return (
     <CenteredLayout>
-      <Card>
+      <Card className="shadow-[0_18px_40px_-20px_oklch(0.15_0.05_30/0.7)] ring-0 [--card-spacing:--spacing(6)]">
         <CardHeader>
-          <CardTitle>Log in</CardTitle>
+          <CardTitle className="text-xl font-bold tracking-tight">Log in</CardTitle>
           <CardDescription>
             We'll email you a link. There's no password to remember.
           </CardDescription>
