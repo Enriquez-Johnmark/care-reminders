@@ -29,19 +29,21 @@ export function RepliesPage() {
       ) : replies.isError ? (
         <QueryError error={replies.error} />
       ) : replies.data.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No replies yet.</p>
+        <p className="rounded-xl bg-muted px-4 py-6 text-sm text-muted-foreground">
+          No replies yet.
+        </p>
       ) : (
-        <ul className="flex flex-col gap-3">
+        <ul className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
           {replies.data.map((reply) => (
-            <li key={reply.id} className="rounded-lg border bg-card px-4 py-3">
+            <li key={reply.id} className="px-4 py-4 md:px-5">
               <p className="flex flex-wrap items-baseline justify-between gap-x-4 text-sm">
-                <span className="font-medium">{reply.patient_name}</span>
+                <span className="font-semibold">{reply.patient_name}</span>
                 <span className="text-muted-foreground tabular-nums">
                   {formatDateTime(reply.received_at)}
                 </span>
               </p>
               <p className="text-sm text-muted-foreground">{reply.from_address}</p>
-              <p className="mt-2 text-sm whitespace-pre-wrap">{reply.text}</p>
+              <p className="mt-2 max-w-[65ch] whitespace-pre-wrap">{reply.text}</p>
             </li>
           ))}
         </ul>
