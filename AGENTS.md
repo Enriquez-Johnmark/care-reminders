@@ -15,7 +15,7 @@ Each gate needs the owner's explicit "yes"; an approval for one phase never carr
 | 3. Spec & acceptance criteria | done, approved 2026-11-11 (`docs/product/spec.md`, 43 criteria) |
 | 4. Architecture | done, approved 2026-11-11 (`docs/architecture.md`) |
 | 5. Build | done (2026-11-11): M1–M7, all 43 criteria proven (`docs/evidence/m6.html`, `docs/showcase/`) |
-| 6. Public demo | approved 2026-11-28, **in progress**: M8 (demo mode at reminders.johnmark.tech, criteria K1–K10; `docs/architecture.md`) |
+| 6. Public demo | done (2026-11-28), approved 2026-11-28: M8, demo mode for reminders.johnmark.tech, all 10 criteria K1–K10 proven (`docs/evidence/m8.html`, README "Live demo"); deployment is a separate task |
 
 **No application code exists or gets written until the build is approved.** Research, docs and throwaway prototypes that answer a specific question are in scope; prototypes live in `prototypes/<question>/` and are deleted once their answer is recorded.
 
