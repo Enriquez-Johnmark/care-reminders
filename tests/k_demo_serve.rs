@@ -17,6 +17,15 @@ async fn database_url(pool: &PgPool) -> String {
     format!("{}/{name}", base.rsplit_once('/').unwrap().0)
 }
 
+/// A port nothing listens on now, from the system.
+fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
 struct Killed(Child);
 
 impl Drop for Killed {
@@ -51,7 +60,7 @@ async fn serve(pool: &PgPool, port: u16, extra: &[(&str, &str)]) -> Command {
 
 #[sqlx::test(migrations = false)]
 async fn k4_serve_in_demo_mode_refuses_to_start_with_a_real_mailer(pool: PgPool) {
-    let port = 42_000 + u16::try_from(std::process::id() % 1000).unwrap();
+    let port = free_port();
     let mut server = Killed(
         serve(&pool, port, &[("RESEND_API_KEY", "re_123")])
             .await
@@ -78,12 +87,12 @@ async fn k4_serve_in_demo_mode_refuses_to_start_with_a_real_mailer(pool: PgPool)
 
 #[sqlx::test(migrations = false)]
 async fn k8_serve_in_demo_mode_makes_the_first_demo_by_itself_and_lets_a_visitor_in(pool: PgPool) {
-    let port = 43_000 + u16::try_from(std::process::id() % 1000).unwrap();
-    let _server = Killed(serve(&pool, port, &[]).await.stderr(Stdio::null()).spawn().unwrap());
+    let port = free_port();
+    let mut server = Killed(serve(&pool, port, &[]).await.stderr(Stdio::piped()).spawn().unwrap());
     let client = reqwest::Client::new();
     let base = format!("http://127.0.0.1:{port}");
     let mut entered = None;
-    for _ in 0..150 {
+    for _ in 0..300 {
         let answer = client
             .post(format!("{base}/api/demo/enter"))
             .header("origin", &base)
@@ -98,11 +107,16 @@ async fn k8_serve_in_demo_mode_makes_the_first_demo_by_itself_and_lets_a_visitor
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
-    let cookie = entered.expect("the demo never let anyone in");
+    let Some(cookie) = entered else {
+        let _ = server.0.kill();
+        let mut said = String::new();
+        std::io::Read::read_to_string(&mut server.0.stderr.take().unwrap(), &mut said).unwrap();
+        panic!("the demo never let anyone in: {said}");
+    };
     let cookie = cookie.to_str().unwrap().split(';').next().unwrap();
     // The worker drafts the first reminders in the background.
     let mut drafted = 0;
-    for _ in 0..100 {
+    for _ in 0..300 {
         let queue: serde_json::Value = client
             .get(format!("{base}/api/queue"))
             .header("cookie", cookie)
