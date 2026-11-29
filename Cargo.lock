@@ -236,6 +236,7 @@ dependencies = [
  "nudgewright",
  "quick-xml",
  "reqwest",
+ "secrecy",
  "serde",
  "serde_json",
  "sha2 0.11.1",

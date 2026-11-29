@@ -31,7 +31,7 @@ export function DemoLogin({ people, fresh }: { people: DemoPersonView[]; fresh: 
         <ul className="flex flex-col divide-y">
           {people.map((person) => (
             <li key={person.person} className="flex flex-col gap-2 py-3 first:pt-0">
-              <span className="font-semibold">{person.name}</span>
+              <span className="font-semibold">{person.name ?? "The administrator"}</span>
               <span className="text-sm text-muted-foreground">{person.does}</span>
               <Button
                 className="w-fit"

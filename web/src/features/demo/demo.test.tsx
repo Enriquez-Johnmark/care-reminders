@@ -33,9 +33,22 @@ function answer(byPath: Record<string, [number, unknown]>) {
 
 const info: DemoInfo = {
   people: [
-    { person: "administrator", name: "The administrator", does: "Reads the activity log." },
-    { person: "coordinator", name: "Carla Reyes", does: "Approves each reminder." },
+    {
+      person: "coordinator",
+      role: "Care coordinator",
+      name: "Carla Reyes",
+      email: "carla.reyes@demo.example.test",
+      does: "Approves each reminder.",
+    },
+    {
+      person: "administrator",
+      role: "Administrator",
+      name: null,
+      email: "admin@demo.example.test",
+      does: "Reads the activity log.",
+    },
   ],
+  password: "made-up-data",
 }
 
 afterEach(() => vi.unstubAllGlobals())

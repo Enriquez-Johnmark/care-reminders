@@ -96,8 +96,8 @@ fn j1_the_real_spec_and_build_order_place_every_criterion_in_a_milestone() {
     let spec = std::fs::read_to_string(format!("{root}/docs/product/spec.md")).unwrap();
     let arch = std::fs::read_to_string(format!("{root}/docs/architecture.md")).unwrap();
     let evidence = Evidence::build(&spec, &arch, &junit("")).unwrap();
-    // 43 in the first version, 10 for the public demo.
-    assert_eq!(evidence.rows.len(), 53);
+    // 43 in the first version, 11 for the public demo.
+    assert_eq!(evidence.rows.len(), 54);
     assert!(
         evidence.rows.iter().all(|row| !row.milestone.is_empty()),
         "{:?}",

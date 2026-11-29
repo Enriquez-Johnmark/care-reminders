@@ -1,6 +1,6 @@
 # Spec: Care Reminders
 
-Decided round by round with the owner; the single source for spec decisions. The brief is `brief.md`. Status: **complete** (Rounds 1–3 decided 2026-11-11), with 43 acceptance criteria; the public demo (2026-11-28) adds 10 more, K1–K10.
+Decided round by round with the owner; the single source for spec decisions. The brief is `brief.md`. Status: **complete** (Rounds 1–3 decided 2026-11-11), with 43 acceptance criteria; the public demo (2026-11-28) adds 10 more, K1–K10, and its demo accounts (2026-11-29) one more, K11.
 
 ## Words
 
@@ -130,8 +130,9 @@ Above **6th grade**, the coordinator sees a warning.
 
 The owner put the app live as a public demo at `reminders.johnmark.tech`, beside the other three healthcare projects, so a healthcare founder can click in and try it: live Claude with the owner's key, demo logins, made-up data and a "Reset demo".
 
-- **Demo mode** is off unless `DEMO_MODE=1`. Only then do the demo's addresses exist, and the login page offers the **administrator** and the **care coordinator** with one click each and no email. Each demo person has one session, made at the reset and shared by every visitor, since the engine allows only 5 login links per address an hour.
-- **The patient's side** is the reminder email and its opt-out page. The emails go only to Mailpit, so in demo mode a sent reminder's page shows the email as the patient received it, its opt-out link, and a way to reply as the patient.
+- **Demo mode** is off unless `DEMO_MODE=1`. Only then do the demo's addresses exist.
+- **Demo accounts** (amended 2026-11-29; until then one "Enter" button each): the login page has an email and password form, and below it the demo's two accounts, each showing its role, email and the demo password: the **care coordinator**, Carla Reyes (`carla.reyes@demo.example.test`: review, edit, approve), and the **administrator** (`admin@demo.example.test`: every patient found due, the activity log). Choosing an account fills the form; "Log in" enters the newest demo clinic, with no email sent. The password is the operator's setting (`DEMO_PASSWORD`, by default `made-up-data`), shown to everyone because it opens only made-up data. Each demo person has one session, made at the reset and shared by every visitor, since the engine allows only 5 login links per address an hour.
+- **The patient's side** is the reminder email and its opt-out page, with no login: the login page says so. The emails go only to Mailpit, so in demo mode a sent reminder's page shows the email as the patient received it, its opt-out link, and a way to reply as the patient.
 - **Every page** says "Demo: made-up patients, made-up clinic." with a "Reset demo" button, and the first page says what to try.
 - **Sending hours stay.** A reminder approved outside 8 am–6 pm on weekdays, clinic time, waits; its page says so and when it will go out. The demo clinic's time zone is a setting (`DEMO_TIME_ZONE`), as for any clinic.
 - **Live Claude, capped:** at most `DEMO_DAILY_DRAFTS` (200) live drafts a day; past it a draft is Claude's recorded answer, else the clinic's template, and the review page says so. The limit of two new drafts per reminder stays.
@@ -218,12 +219,13 @@ Each criterion has tests whose names start with its ID, e.g. `e2_a_crash_mid_sen
 ### K. Public demo (2026-11-28)
 
 - **K1** Outside demo mode the demo's addresses don't exist (404), the opt-out page has no demo banner, and the emailed-link login works as before.
-- **K2** In demo mode the login page lists the administrator and the care coordinator, and each "Enter" logs in to the newest demo clinic with no email; logging out leaves the shared session to the other visitors.
+- **K2** In demo mode the login page lists the two demo accounts, the care coordinator and the administrator, each with its email and the demo password (`DEMO_PASSWORD`); choosing one fills the form, and logging in with that pair enters the newest demo clinic with no email; logging out leaves the shared session to the other visitors. (Amended 2026-11-29; it was one "Enter" button each.)
 - **K3** In demo mode a sent reminder's email, as the patient received it, can be read from its page, only in the visitor's own clinic and never before it is sent; its opt-out link opens the opt-out page, which shows the demo banner.
 - **K4** Demo mode refuses to start unless mail goes to a Mailpit nearby, and sends nothing to an address outside the reserved test domains.
 - **K5** Live model drafts stop at the daily limit, counted on the Clock's day; past it a draft is Claude's recorded answer where one exists, else the template, and the review page says so.
-- **K6** A reset makes a new demo clinic with the made-up patients, their follow-ups chosen and first reminders drafted, and the one-click logins point at it; the old clinic and its audit log are left as they were, and the hourly fetch and drafting leave it alone.
+- **K6** A reset makes a new demo clinic with the made-up patients, their follow-ups chosen and first reminders drafted, and the demo accounts log in to it; the old clinic and its audit log are left as they were, and the hourly fetch and drafting leave it alone.
 - **K7** A reset within the cooldown is refused, saying when the next is possible.
 - **K8** The demo resets by itself once a day by the Clock, and not again the same day.
 - **K9** A reminder approved outside the sending hours waits, and its page says when it will go out, in clinic time.
 - **K10** In demo mode the visitor can reply as the patient to a sent reminder: the reply stops the follow-up and shows on the Replies page.
+- **K11** A demo login whose email and password don't match a demo account is refused with "That email and password don't match a demo account.", compared in constant time and without reading the database. (Added 2026-11-29.)

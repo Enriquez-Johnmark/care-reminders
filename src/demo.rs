@@ -2,17 +2,21 @@
 //! the app as its administrator or care coordinator, on made-up data.
 //!
 //! - A reset is a new demo clinic with the made-up patients, never a
-//!   deletion, so the append-only log stays as it is (K6). The one-click
-//!   logins enter the newest; the sweeps leave the older ones alone.
+//!   deletion, so the append-only log stays as it is (K6). The demo
+//!   accounts log in to the newest; the sweeps leave the older ones alone.
 //! - Each demo clinic's two people share one session each, made at the
 //!   reset through the engine's own login, since the engine allows only a
-//!   few login links per address an hour; "Enter" hands it to every
-//!   visitor. It opens made-up data that the button gives anyone.
+//!   few login links per address an hour; logging in with a demo account
+//!   (its fixed email and the demo password, both shown on the login page)
+//!   hands it to every visitor. It opens made-up data that the page gives
+//!   anyone.
 //! - `demo_clinics` is read before any clinic is known, like a login: the
 //!   one lookup here not scoped to a clinic.
 
 use std::sync::Arc;
 
+use secrecy::{ExposeSecret, SecretString};
+use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
 
@@ -38,6 +42,17 @@ pub const CLINIC_NAME: &str = "Example Family Practice";
 /// The care coordinator's name.
 pub const COORDINATOR_NAME: &str = "Carla Reyes";
 
+/// The care coordinator's demo account: the address a visitor logs in
+/// with, whichever demo clinic is the newest.
+pub const COORDINATOR_EMAIL: &str = "carla.reyes@demo.example.test";
+
+/// The administrator's demo account.
+pub const ADMINISTRATOR_EMAIL: &str = "admin@demo.example.test";
+
+/// The demo password unless `DEMO_PASSWORD` sets another. It only opens
+/// made-up data, and the login page shows it to everyone.
+pub const DEFAULT_PASSWORD: &str = "made-up-data";
+
 /// The number the demo's reminders give, from the range kept for fiction.
 pub const PHONE: &str = "(555) 010-0100";
 
@@ -58,17 +73,21 @@ pub struct Settings {
     /// The demo clinic's time zone: its day, its sending hours and its
     /// nightly reset.
     pub time_zone: String,
+    /// The password of both demo accounts (K2). Not a secret, since the
+    /// login page shows it, but kept out of logs all the same.
+    pub password: SecretString,
 }
 
 impl Default for Settings {
     /// No FHIR server, resets at most every 10 minutes, 200 live drafts a
-    /// day, on New York time.
+    /// day, on New York time, and the [`DEFAULT_PASSWORD`].
     fn default() -> Self {
         Self {
             fhir_server: None,
             cooldown: Duration::minutes(10),
             daily_drafts: 200,
             time_zone: crate::settings::DEFAULT_TIME_ZONE.to_owned(),
+            password: DEFAULT_PASSWORD.into(),
         }
     }
 }
@@ -95,8 +114,8 @@ pub enum SettingsError {
 
 impl Settings {
     /// Demo mode's settings from the variables `var` finds: `DEMO_FHIR_URL`,
-    /// `DEMO_RESET_COOLDOWN_MINUTES`, `DEMO_DAILY_DRAFTS` and
-    /// `DEMO_TIME_ZONE`. Refuses them unless mail goes to Mailpit
+    /// `DEMO_RESET_COOLDOWN_MINUTES`, `DEMO_DAILY_DRAFTS`, `DEMO_TIME_ZONE`
+    /// and `DEMO_PASSWORD`. Refuses them unless mail goes to Mailpit
     /// (`MAILPIT_URL`, as `serve` uses it) on this computer or beside it in
     /// Docker (a host name with no dots), and never to Resend (K4).
     pub fn from_env(var: impl Fn(&str) -> Option<String>) -> Result<Self, SettingsError> {
@@ -134,6 +153,9 @@ impl Settings {
         }
         if let Some(zone) = set("DEMO_TIME_ZONE") {
             settings.time_zone = crate::settings::time_zone(&zone)?;
+        }
+        if let Some(password) = set("DEMO_PASSWORD") {
+            settings.password = password.trim().into();
         }
         Ok(settings)
     }
@@ -236,7 +258,7 @@ impl DailyLimit {
     }
 }
 
-/// The two people a visitor can enter as.
+/// The two people a visitor can log in as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
@@ -245,6 +267,16 @@ pub enum DemoPerson {
     Administrator,
     /// Carla Reyes: reviews, edits and approves the reminders.
     Coordinator,
+}
+
+impl DemoPerson {
+    /// The address of their demo account.
+    pub fn email(self) -> &'static str {
+        match self {
+            Self::Administrator => ADMINISTRATOR_EMAIL,
+            Self::Coordinator => COORDINATOR_EMAIL,
+        }
+    }
 }
 
 /// Why a demo step failed.
@@ -314,7 +346,7 @@ impl Demo {
         &self.settings
     }
 
-    /// Gives the demo a fresh clinic, which the one-click logins then enter,
+    /// Gives the demo a fresh clinic, which the demo accounts then log in to,
     /// unless the last reset was less than the cooldown ago (K7).
     pub async fn reset(&self) -> Result<ClinicId, DemoError> {
         let cooldown = self.settings.cooldown;
@@ -390,6 +422,28 @@ impl Demo {
         .await?;
         tx.commit().await?;
         Ok(Some(clinic))
+    }
+
+    /// The password of both demo accounts, for the login page to show.
+    pub fn password(&self) -> &str {
+        self.settings.password.expose_secret()
+    }
+
+    /// The demo person whose account `email` and `password` log in to, if
+    /// any. The address is read as a visitor might type it (any case, spaces
+    /// around it). Every comparison is made, each in constant time, so the
+    /// answer takes as long whichever part is wrong; nothing is read from
+    /// the database, so a wrong guess costs nothing (K11).
+    pub fn account(&self, email: &str, password: &str) -> Option<DemoPerson> {
+        let email = email.trim().to_ascii_lowercase();
+        let password_matches = same(password.as_bytes(), self.password().as_bytes());
+        let coordinator = same(email.as_bytes(), COORDINATOR_EMAIL.as_bytes());
+        let administrator = same(email.as_bytes(), ADMINISTRATOR_EMAIL.as_bytes());
+        match (password_matches, coordinator, administrator) {
+            (true, true, _) => Some(DemoPerson::Coordinator),
+            (true, false, true) => Some(DemoPerson::Administrator),
+            _ => None,
+        }
     }
 
     /// The shared session of `person` in the newest finished demo clinic,
@@ -516,6 +570,14 @@ impl Demo {
         let token = token.ok_or_else(not_logged_in)?;
         logins.log_in(&token).await?.ok_or_else(not_logged_in)
     }
+}
+
+/// Whether `a` and `b` are the same, in time that doesn't depend on where
+/// they differ, nor on their lengths: their SHA-256 digests are compared
+/// byte by byte, every byte.
+fn same(a: &[u8], b: &[u8]) -> bool {
+    let (a, b) = (Sha256::digest(a), Sha256::digest(b));
+    a.iter().zip(b.iter()).fold(0, |differ, (x, y)| differ | (x ^ y)) == 0
 }
 
 /// "7 minutes", rounded up, so the wait is never said to be shorter than it is.

@@ -2,17 +2,25 @@
 import type { DemoPerson } from "./DemoPerson";
 
 /**
- * Someone a visitor can enter as, for the login page.
+ * A demo account a visitor can log in with, for the login page.
  */
 export type DemoPersonView = { 
 /**
- * Who, for "Enter".
+ * Who.
  */
 person: DemoPerson, 
 /**
- * Their name.
+ * Their role, as the page names it.
  */
-name: string, 
+role: string, 
+/**
+ * Their name; the administrator has none.
+ */
+name: string | null, 
+/**
+ * Their account's address.
+ */
+email: string, 
 /**
  * What they can do.
  */
