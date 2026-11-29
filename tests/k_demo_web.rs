@@ -51,7 +51,6 @@ async fn k1_outside_demo_mode_the_demo_addresses_dont_exist_and_the_emailed_logi
     let nil = uuid::Uuid::nil();
     for (method, path) in [
         ("GET", "/api/demo".to_owned()),
-        ("POST", "/api/demo/enter".to_owned()),
         ("POST", "/api/demo/login".to_owned()),
         ("POST", "/api/demo/reset".to_owned()),
         ("GET", format!("/api/demo/reminders/{nil}/email")),
@@ -92,6 +91,16 @@ async fn k2_each_demo_account_logs_in_to_the_newest_demo_clinic_with_its_email_a
         ]
     );
     assert_eq!(info["password"], "made-up-data", "shown on the login page");
+    // The password is the only way in: there is no button that skips it.
+    let skip = call(
+        &app,
+        "POST",
+        "/api/demo/enter",
+        Some(json!({ "person": "coordinator" })),
+        None,
+    )
+    .await;
+    assert_eq!(skip.status, 404);
 
     clock.advance(time::Duration::minutes(10));
     let newest = demo.reset().await.unwrap();

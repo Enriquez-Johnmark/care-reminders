@@ -32,8 +32,8 @@ async fn demo(pool: &PgPool, clock: Arc<FixedClock>) -> (axum::Router, String) {
     let entered = call(
         &app,
         "POST",
-        "/api/demo/enter",
-        Some(json!({ "person": "coordinator" })),
+        "/api/demo/login",
+        Some(json!({ "email": "carla.reyes@demo.example.test", "password": "made-up-data" })),
         None,
     )
     .await;

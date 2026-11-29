@@ -18,7 +18,6 @@ use crate::sending::{Received, SentEmail, reply_to_sent, sent_email};
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/demo", get(people))
-        .route("/api/demo/enter", post(enter))
         .route("/api/demo/login", post(log_in))
         .route("/api/demo/reset", post(reset))
         .route("/api/demo/reminders/{id}/email", get(patient_email))
@@ -114,20 +113,6 @@ async fn log_in(
             )
         })?;
     shared_session(&state, person).await
-}
-
-/// Entering the demo as one of its people.
-#[derive(Debug, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
-pub struct EnterRequest {
-    /// Who.
-    pub person: DemoPerson,
-}
-
-/// K2: logs the visitor in as `person` of the newest demo clinic, with no
-/// email: the shared session the reset made.
-async fn enter(State(state): State<AppState>, ApiJson(request): ApiJson<EnterRequest>) -> Result<Response, ApiError> {
-    shared_session(&state, request.person).await
 }
 
 /// Starts the visitor's session as `person` of the newest demo clinic: the
