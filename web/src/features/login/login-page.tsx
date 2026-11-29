@@ -21,8 +21,8 @@ const schema = z.object({
   email: z.email("Enter your email address."),
 })
 
-/** The login page: in demo mode the demo's one-click logins (K2),
- *  otherwise an emailed link. */
+/** The login page: in demo mode the demo accounts' email and password
+ *  (K2), otherwise an emailed link. */
 export function LoginPage() {
   const demo = useDemo()
   if (demo.isPending) {
@@ -34,11 +34,8 @@ export function LoginPage() {
   }
   if (demo.data) {
     return (
-      <CenteredLayout>
-        <DemoLogin
-          people={demo.data.people}
-          fresh={new URLSearchParams(location.search).has("fresh")}
-        />
+      <CenteredLayout width="wide">
+        <DemoLogin info={demo.data} fresh={new URLSearchParams(location.search).has("fresh")} />
       </CenteredLayout>
     )
   }

@@ -33,6 +33,7 @@ Each product in the series has its own look, at the owner's request ([decisions]
 - **Corners:** controls 8 px, panels 12 px, dots and marks round.
 - **Shell:** a brick header with the product, the clinic and who is logged in; the places are tabs, and the current one is white, opening onto the page below.
 - **Signature move: the recall window.** On a reminder's page, the follow-up's window is drawn as a band across the weeks (`features/reminders/recall-window.tsx`): marigold from the day a rule chose the patient to the date to book by, a pin at that date, red before it when the patient was chosen after it had passed, grey after a stop. Each send, reply, booking, opt-out and skip is a mark on its day, and a sentence beneath says the same in words. Its layout is worked out from the timeline in `recall-window-model.ts`, which has its own tests. It is the one place the band appears.
+- **The demo's login page** (2026-11-29): one white panel on the brick shell, the email and password form first with a full-width "Log in", and the demo accounts beneath it in the second neutral layer: one bordered list, each account a button showing its role, email and the demo password, with a calendar or clipboard mark. Choosing one fills the form, marks the account "Filled in" (its mark turns brick) and moves focus to "Log in"; it never logs in by itself. The demo banner is left to the pages after logging in.
 - **Motion:** state changes only, 150 ms; none under `prefers-reduced-motion`.
 
 ## Components

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type Page } from "@playwright/test"
 
 // The public demo (M8), against a server in demo mode (DEMO_MODE=1) with no
 // cooldown between resets (DEMO_RESET_COOLDOWN_MINUTES=0), its clock inside
@@ -6,14 +6,34 @@ import { expect, test } from "@playwright/test"
 test.describe.configure({ mode: "serial" })
 
 const banner = "Demo: made-up patients, made-up clinic."
+const carla = "Use Carla Reyes's account (care coordinator)"
 
-test("a visitor enters as the coordinator, approves a reminder, reads the patient's email, replies, opts out and resets the demo", async ({
+/** Fills the login form from a demo account's card, then logs in. */
+async function logInWith(page: Page, account: string) {
+  await page.getByRole("button", { name: account }).click()
+  await expect(page.getByLabel("Password")).not.toHaveValue("")
+  await page.getByRole("button", { name: "Log in" }).click()
+  await expect(page.getByRole("heading", { name: "Reminders" })).toBeVisible()
+}
+
+test("a wrong email and password is refused, saying so", async ({ page }) => {
+  await page.goto("/login")
+  await page.getByLabel("Email").fill("carla.reyes@demo.example.test")
+  await page.getByLabel("Password").fill("not-the-password")
+  await page.getByRole("button", { name: "Log in" }).click()
+  await expect(page.getByRole("alert")).toHaveText(
+    "That email and password don't match a demo account."
+  )
+})
+
+test("a visitor logs in as the coordinator, approves a reminder, reads the patient's email, replies, opts out and resets the demo", async ({
   page,
 }) => {
   await page.goto("/login")
-  await expect(page.getByText(banner)).toBeVisible()
-  await page.getByRole("button", { name: "Enter as Carla Reyes" }).click()
-  await expect(page.getByRole("heading", { name: "Reminders" })).toBeVisible()
+  // The login page leaves the banner to the pages after it.
+  await expect(page.getByRole("heading", { name: "Log in" })).toBeVisible()
+  await expect(page.getByText(banner)).toHaveCount(0)
+  await logInWith(page, carla)
   await expect(page.getByText(banner)).toBeVisible()
   await expect(page.getByText("Try this")).toBeVisible()
   // The demo drafts its first reminders in the background.
@@ -47,17 +67,16 @@ test("a visitor enters as the coordinator, approves a reminder, reads the patien
   await expect(page.getByText("Thanks, I'll call on Monday.")).toBeVisible()
   await page.getByRole("button", { name: "Reset demo" }).click()
   await expect(page.getByText("A fresh demo is ready")).toBeVisible()
-  await page.getByRole("button", { name: "Enter as Carla Reyes" }).click()
+  await logInWith(page, carla)
   await page.getByRole("link", { name: "Replies" }).click()
   await expect(page.getByText("No replies yet.")).toBeVisible()
 })
 
-test("a visitor enters as the administrator, can't approve, and reads the activity log", async ({
+test("a visitor logs in as the administrator, can't approve, and reads the activity log", async ({
   page,
 }) => {
   await page.goto("/login")
-  await page.getByRole("button", { name: "Enter as the administrator" }).click()
-  await expect(page.getByRole("heading", { name: "Reminders" })).toBeVisible()
+  await logInWith(page, "Use the administrator's account")
   await expect(page.getByText("Try this")).toBeVisible()
   await page.getByRole("link", { name: "Activity" }).click()
   await expect(page.getByRole("heading", { name: "Activity" })).toBeVisible()

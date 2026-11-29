@@ -2,12 +2,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { api, ApiError } from "@/api/client"
 import type { DemoInfo } from "@/api/generated/DemoInfo"
-import type { DemoPerson } from "@/api/generated/DemoPerson"
+import type { DemoLoginRequest } from "@/api/generated/DemoLoginRequest"
 import type { PatientEmail } from "@/api/generated/PatientEmail"
 import type { ReplyRequest } from "@/api/generated/ReplyRequest"
 import { demoKeys, reminderKeys, replyKeys } from "@/app/query-keys"
 
-/** The public demo's people, or null outside demo mode, where the API has
+/** The public demo's accounts, or null outside demo mode, where the API has
  *  no demo addresses at all (404). */
 export function useDemo() {
   return useQuery({
@@ -24,15 +24,16 @@ export function useDemo() {
   })
 }
 
-/** Enters the demo as one of its people, then opens the app afresh as them. */
-export function useEnterDemo() {
+/** Logs in to the demo with a demo account's email and the demo password,
+ *  then opens the app afresh as them. The API refuses any other pair. */
+export function useDemoLogin() {
   return useMutation({
-    mutationFn: (person: DemoPerson) => api("POST", "/api/demo/enter", { person }),
+    mutationFn: (account: DemoLoginRequest) => api("POST", "/api/demo/login", account),
     onSuccess: () => location.assign("/"),
   })
 }
 
-/** A fresh demo for everyone; the visitor then chooses who to enter as.
+/** A fresh demo for everyone; the visitor then chooses who to log in as.
  *  The API refuses within the cooldown, saying when the next is possible. */
 export function useResetDemo() {
   return useMutation({
